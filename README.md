@@ -4,7 +4,7 @@
 
 # DiskLeaf
 
-**Local-First, Server-Independent LaTeX Writer & Compiler**
+**First-Local, Server-Independent LaTeX Writer & Compiler**
 
 DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **CodeMirror 6**, **WebView2 Native PDF / PDF.js**, and **KaTeX**.
 
