@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgS2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#161B22" />
+      <stop offset="100%" stop-color="#070A0E" />
+    </linearGradient>
+    <linearGradient id="leafS2" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1F7A34" />
+      <stop offset="60%" stop-color="#2EA043" />
+      <stop offset="100%" stop-color="#56D364" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="104" fill="url(#bgS2)" stroke="#30363D" stroke-width="8" />
+  <!-- Stepped Concentric Disk Sweeps -->
+  <path d="M256 84 A172 172 0 1 0 428 256" fill="none" stroke="#30363D" stroke-width="16" stroke-linecap="round" />
+  <path d="M256 118 A138 138 0 1 0 394 256" fill="none" stroke="#79C0FF" stroke-width="10" stroke-linecap="round" opacity="0.85" />
+  <path d="M256 152 A104 104 0 1 0 360 256" fill="none" stroke="#56D364" stroke-width="8" stroke-linecap="round" opacity="0.6" />
+  <!-- Two-Tone Leaf Blade (tip shifted up-right along arrow) -->
+  <path d="M185 326 C188 206, 260 116, 404 108 C398 252, 316 326, 196 326 Z" fill="url(#leafS2)" />
+  <path d="M185 326 C268 262, 336 188, 404 108 C398 252, 316 326, 196 326 Z" fill="#1F7A34" opacity="0.4" />
+  <!-- Crisp Vein & Spindle Hub -->
+  <path d="M208 312 L362 150" stroke="#E6EDF3" stroke-width="10" stroke-linecap="round" />
+  <circle cx="256" cy="256" r="22" fill="#0D1117" stroke="#E6EDF3" stroke-width="8" />
+</svg>

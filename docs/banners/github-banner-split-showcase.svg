@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, sans-serif">
+  <defs>
+    <linearGradient id="splitBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0F15"/>
+      <stop offset="100%" stop-color="#131B26"/>
+    </linearGradient>
+    <linearGradient id="leafSplit" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1F7A34"/>
+      <stop offset="60%" stop-color="#2EA043"/>
+      <stop offset="100%" stop-color="#56D364"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="420" rx="16" fill="url(#splitBg)" stroke="#30363D" stroke-width="2"/>
+
+  <!-- Left Brand Column -->
+  <g transform="translate(56, 56) scale(0.16)">
+    <rect x="24" y="24" width="464" height="464" rx="104" fill="#161B22" stroke="#30363D" stroke-width="10"/>
+    <path d="M256 84 A172 172 0 1 0 428 256" fill="none" stroke="#30363D" stroke-width="16" stroke-linecap="round"/>
+    <path d="M256 118 A138 138 0 1 0 394 256" fill="none" stroke="#79C0FF" stroke-width="12" stroke-linecap="round"/>
+    <path d="M185 326 C188 206, 260 116, 404 108 C398 252, 316 326, 196 326 Z" fill="url(#leafSplit)"/>
+    <path d="M208 312 L362 150" stroke="#E6EDF3" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="256" cy="256" r="22" fill="#0D1117" stroke="#E6EDF3" stroke-width="8"/>
+  </g>
+  <text x="154" y="96" font-size="34" font-weight="800" fill="#F0F6FC">DiskLeaf</text>
+  <text x="154" y="122" font-size="14" fill="#56D364" font-weight="600">DESKTOP LATEX STUDIO</text>
+
+  <text x="58" y="190" font-size="32" font-weight="700" fill="#E6EDF3">Write LaTeX on your</text>
+  <text x="58" y="230" font-size="32" font-weight="700" fill="#E6EDF3">own disk. Zero cloud.</text>
+  <text x="58" y="274" font-size="15.5" fill="#8B949E">Compile locally with MiKTeX, TeX Live, or Tectonic.</text>
+  <text x="58" y="298" font-size="15.5" fill="#8B949E">Preview crisp vector PDFs with instant KaTeX math.</text>
+
+  <rect x="58" y="330" width="168" height="38" rx="8" fill="#238636"/>
+  <text x="142" y="354" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">Download .msi / .exe</text>
+  <rect x="240" y="330" width="168" height="38" rx="8" fill="#21262D" stroke="#30363D"/>
+  <text x="324" y="354" text-anchor="middle" font-size="14" font-weight="600" fill="#E6EDF3">Import Overleaf ZIP</text>
+
+  <!-- Right Mock IDE Window -->
+  <g transform="translate(520, 42)">
+    <rect width="705" height="336" rx="12" fill="#0D1117" stroke="#30363D" stroke-width="1.8"/>
+    <!-- Window Header -->
+    <rect width="705" height="36" rx="12" fill="#161B22"/>
+    <rect y="24" width="705" height="12" fill="#161B22"/>
+    <circle cx="20" cy="18" r="5" fill="#FF7B72"/>
+    <circle cx="38" cy="18" r="5" fill="#F2CC60"/>
+    <circle cx="56" cy="18" r="5" fill="#56D364"/>
+    <text x="84" y="22" font-size="12" fill="#8B949E" font-family="Consolas, monospace">main.tex — D:\Papers\QuantumLab</text>
+    <rect x="615" y="7" width="76" height="22" rx="5" fill="#238636"/>
+    <text x="653" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">Compile</text>
+
+    <!-- Code Pane -->
+    <rect x="12" y="48" width="350" height="276" rx="8" fill="#0D1117" stroke="#21262D"/>
+    <g font-family="Consolas, monospace" font-size="12">
+      <text x="24" y="74" fill="#6E7681">1</text><text x="44" y="74" fill="#79C0FF">\documentclass{article}</text>
+      <text x="24" y="96" fill="#6E7681">2</text><text x="44" y="96" fill="#79C0FF">\usepackage{amsmath,lmodern}</text>
+      <text x="24" y="118" fill="#6E7681">3</text><text x="44" y="118" fill="#79C0FF">\usepackage[version=4]{mhchem}</text>
+      <text x="24" y="140" fill="#6E7681">4</text><text x="44" y="140" fill="#D2A8FF">\begin{document}</text>
+      <text x="24" y="162" fill="#6E7681">5</text><text x="44" y="162" fill="#E6EDF3">\section{Wavefunction}</text>
+      <text x="24" y="184" fill="#6E7681">6</text><text x="44" y="184" fill="#A5D6FF">\[ i\hbar\partial_t\psi = \hat{H}\psi \]</text>
+      <text x="24" y="206" fill="#6E7681">7</text><text x="44" y="206" fill="#A5D6FF">\ce{2H2 + O2 -&gt; 2H2O}</text>
+      <text x="24" y="228" fill="#6E7681">8</text><text x="44" y="228" fill="#D2A8FF">\end{document}</text>
+    </g>
+    <!-- KaTeX Pill -->
+    <rect x="24" y="252" width="326" height="58" rx="6" fill="#161B22" stroke="#2EA043" stroke-width="1"/>
+    <text x="36" y="272" font-size="11" font-weight="700" fill="#56D364">INSTANT KATEX PREVIEW</text>
+    <text x="36" y="296" font-size="16" font-family="Georgia, serif" font-style="italic" fill="#F0F6FC">iℏ ∂ₜψ = Ĥψ   ·   2H₂ + O₂ → 2H₂O</text>
+
+    <!-- PDF Preview Card -->
+    <rect x="374" y="48" width="319" height="276" rx="8" fill="#FFFFFF"/>
+    <text x="533" y="88" text-anchor="middle" font-size="17" font-weight="700" font-family="Georgia, serif" fill="#0F172A">1. Wavefunction</text>
+    <line x1="414" y1="100" x2="652" y2="100" stroke="#CBD5E1" stroke-width="1.5"/>
+    <text x="533" y="146" text-anchor="middle" font-size="18" font-family="Georgia, serif" font-style="italic" fill="#1E293B">iℏ ∂ₜψ = Ĥψ</text>
+    <text x="533" y="192" text-anchor="middle" font-size="15" font-family="Georgia, serif" fill="#334155">2H₂ + O₂ → 2H₂O</text>
+    <rect x="414" y="226" width="238" height="58" rx="6" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="533" y="251" text-anchor="middle" font-size="11.5" font-weight="600" fill="#334155">Crisp Native Vector PDF</text>
+    <text x="533" y="270" text-anchor="middle" font-size="11" fill="#64748B">SyncTeX · .build/ Isolation</text>
+  </g>
+</svg>

@@ -1,0 +1,323 @@
+import { useEffect, useRef, useState } from "react";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Maximize2,
+  Moon,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { useWorkspaceStore } from "../../store/workspaceStore";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+export function PdfViewer() {
+  const {
+    pdfBytes,
+    pdfRelPath,
+    pdfRevision,
+    pdfSyncHighlight,
+    compiling,
+    inverseSyncAtPdf,
+  } = useWorkspaceStore();
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pagesHostRef = useRef<HTMLDivElement | null>(null);
+
+  const [numPages, setNumPages] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [scale, setScale] = useState(1.0);
+  const [pageNaturalWidth, setPageNaturalWidth] = useState(612);
+  const [darkInvert, setDarkInvert] = useState(false);
+  const [synctexMode, setSynctexMode] = useState(false);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+
+  // Create native Blob URL for crisp vector PDF rendering in WebView2
+  useEffect(() => {
+    if (!pdfBytes || pdfBytes.byteLength === 0) {
+      setPdfBlobUrl(null);
+      return;
+    }
+    const copy = new Uint8Array(pdfBytes);
+    const blob = new Blob([copy], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    setPdfBlobUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [pdfBytes, pdfRevision]);
+
+  useEffect(() => {
+    if (!synctexMode) return;
+    let cancelled = false;
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+
+    async function renderPdf() {
+      const host = pagesHostRef.current;
+      if (!host) return;
+      host.innerHTML = "";
+      setRenderError(null);
+
+      if (!pdfBytes || pdfBytes.byteLength === 0) {
+        setNumPages(0);
+        setCurrentPage(1);
+        return;
+      }
+
+      try {
+        const copy = new Uint8Array(pdfBytes);
+        loadingTask = pdfjsLib.getDocument({ data: copy });
+        const pdfDoc = await loadingTask.promise;
+        if (cancelled) return;
+
+        setNumPages(pdfDoc.numPages);
+        setCurrentPage((prev) => Math.min(Math.max(1, prev), pdfDoc.numPages));
+
+        const dpr = window.devicePixelRatio || 1;
+        for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+          if (cancelled) break;
+          const page = await pdfDoc.getPage(pageNum);
+          if (pageNum === 1) {
+            const baseVp = page.getViewport({ scale: 1 });
+            setPageNaturalWidth(baseVp.width);
+          }
+          const viewport = page.getViewport({ scale: scale * dpr });
+          const cssWidth = Math.round(viewport.width / dpr);
+          const cssHeight = Math.round(viewport.height / dpr);
+
+          const wrapper = document.createElement("div");
+          wrapper.className = "pdf-page-wrap";
+          wrapper.dataset.page = String(pageNum);
+          wrapper.style.width = `${cssWidth}px`;
+          wrapper.style.height = `${cssHeight}px`;
+
+          const canvas = document.createElement("canvas");
+          canvas.className = "pdf-page-canvas";
+          canvas.width = Math.round(viewport.width);
+          canvas.height = Math.round(viewport.height);
+          canvas.style.width = `${cssWidth}px`;
+          canvas.style.height = `${cssHeight}px`;
+
+          const ctx = canvas.getContext("2d");
+          if (!ctx) continue;
+
+          await page.render({
+            canvasContext: ctx,
+            canvas,
+            viewport,
+          }).promise;
+
+          if (!cancelled) {
+            wrapper.appendChild(canvas);
+            host.appendChild(wrapper);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setRenderError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    void renderPdf();
+
+    return () => {
+      cancelled = true;
+      if (loadingTask) {
+        void loadingTask.destroy();
+      }
+    };
+  }, [pdfBytes, pdfRevision, scale, synctexMode]);
+
+  // Highlight forward SyncTeX target
+  useEffect(() => {
+    if (!pdfSyncHighlight) return;
+    if (!synctexMode) {
+      setSynctexMode(true);
+      return;
+    }
+    if (!pagesHostRef.current) return;
+    const wrapper = pagesHostRef.current.querySelector<HTMLDivElement>(
+      `.pdf-page-wrap[data-page="${pdfSyncHighlight.page}"]`
+    );
+    if (!wrapper) return;
+
+    setCurrentPage(pdfSyncHighlight.page);
+    wrapper.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    const existingMarker = wrapper.querySelector(".synctex-marker");
+    existingMarker?.remove();
+
+    const marker = document.createElement("div");
+    marker.className = "synctex-marker";
+    marker.style.left = `${pdfSyncHighlight.x * scale}px`;
+    marker.style.top = `${pdfSyncHighlight.y * scale}px`;
+    wrapper.appendChild(marker);
+
+    const timer = window.setTimeout(() => marker.remove(), 2200);
+    return () => window.clearTimeout(timer);
+  }, [pdfSyncHighlight, scale, synctexMode]);
+
+  const jumpToPage = (pageNum: number) => {
+    const clamped = Math.min(Math.max(1, pageNum), Math.max(1, numPages));
+    setCurrentPage(clamped);
+    const wrapper = pagesHostRef.current?.querySelector<HTMLDivElement>(
+      `.pdf-page-wrap[data-page="${clamped}"]`
+    );
+    wrapper?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const handlePageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!synctexMode) return;
+    const target = (e.target as HTMLElement).closest<HTMLDivElement>(
+      ".pdf-page-wrap"
+    );
+    if (!target) return;
+    const pageNum = Number(target.dataset.page ?? "1");
+    const rect = target.getBoundingClientRect();
+    const xPt = (e.clientX - rect.left) / scale;
+    const yPt = (e.clientY - rect.top) / scale;
+    void inverseSyncAtPdf(pageNum, xPt, yPt);
+  };
+
+  const fitToWidth = () => {
+    const container = scrollRef.current;
+    if (!container || pageNaturalWidth <= 0) return;
+    const available = Math.max(200, container.clientWidth - 40);
+    const nextScale = Math.min(2.5, Math.max(0.4, Number((available / pageNaturalWidth).toFixed(2))));
+    setScale(nextScale);
+  };
+
+  return (
+    <section className="pdf-pane">
+      <div className="pdf-toolbar">
+        <div className="pdf-toolbar-group">
+          <span className="pdf-title" title={pdfRelPath ?? "No PDF"}>
+            {pdfRelPath ?? "PDF Preview"}
+          </span>
+          {compiling && <span className="pdf-badge">Compiling...</span>}
+        </div>
+
+        <div className="pdf-toolbar-group">
+          {synctexMode && (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Previous Page"
+                disabled={numPages === 0 || currentPage <= 1}
+                onClick={() => jumpToPage(currentPage - 1)}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span className="pdf-page-indicator">
+                {numPages > 0 ? `${currentPage} / ${numPages}` : "0 / 0"}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Next Page"
+                disabled={numPages === 0 || currentPage >= numPages}
+                onClick={() => jumpToPage(currentPage + 1)}
+              >
+                <ChevronRight size={14} />
+              </button>
+
+              <span className="toolbar-sep" />
+
+              <button
+                type="button"
+                className="icon-btn"
+                title="Zoom Out"
+                onClick={() =>
+                  setScale((s) => Math.max(0.5, Number((s - 0.15).toFixed(2))))
+                }
+              >
+                <ZoomOut size={14} />
+              </button>
+              <span className="pdf-zoom-label">{Math.round(scale * 100)}%</span>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Zoom In"
+                onClick={() =>
+                  setScale((s) => Math.min(2.5, Number((s + 0.15).toFixed(2))))
+                }
+              >
+                <ZoomIn size={14} />
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn"
+                title="Fit PDF to Pane Width"
+                onClick={fitToWidth}
+              >
+                <Maximize2 size={14} />
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className={`icon-btn ${synctexMode ? "icon-btn-active" : ""}`}
+            title={
+              synctexMode
+                ? "SyncTeX Click-to-Source Mode (click to return to Native Vector PDF)"
+                : "Switch to SyncTeX Click-to-Source Mode"
+            }
+            onClick={() => setSynctexMode((v) => !v)}
+          >
+            <Crosshair size={14} />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn ${darkInvert ? "icon-btn-active" : ""}`}
+            title="Toggle Dark Invert"
+            onClick={() => setDarkInvert((v) => !v)}
+          >
+            <Moon size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        className={`pdf-scroll ${!synctexMode && pdfBlobUrl ? "pdf-scroll-native" : ""}`}
+        ref={scrollRef}
+      >
+        {renderError ? (
+          <div className="empty-pane">
+            <p className="text-error">Failed to render PDF: {renderError}</p>
+          </div>
+        ) : !pdfBytes ? (
+          <div className="empty-pane">
+            <p>
+              Click <strong>Compile</strong> (or press <code>Ctrl+S</code>) to
+              build your PDF.
+            </p>
+          </div>
+        ) : !synctexMode && pdfBlobUrl ? (
+          <iframe
+            key={pdfBlobUrl}
+            src={`${pdfBlobUrl}#view=FitH`}
+            title={pdfRelPath ?? "PDF Preview"}
+            className={`pdf-native-frame ${darkInvert ? "pdf-dark-invert-frame" : ""}`}
+          />
+        ) : (
+          <div
+            ref={pagesHostRef}
+            onClick={handlePageClick}
+            className={`pdf-pages ${darkInvert ? "pdf-dark-invert" : ""} ${
+              synctexMode ? "pdf-synctex-active" : ""
+            }`}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
