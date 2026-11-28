@@ -123,32 +123,32 @@ fn find_executable(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
         }
     }
 
-    let path_var = std::env::var_os("PATH")?;
-
-    #[cfg(windows)]
-    let extensions: Vec<String> = std::env::var("PATHEXT")
-        .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
-        .split(';')
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_lowercase())
-        .collect();
-
-    for dir in std::env::split_paths(&path_var) {
-        if !dir.is_dir() {
-            continue;
-        }
-
-        let direct = dir.join(bin);
-        if direct.is_file() {
-            return Some(direct);
-        }
-
+    if let Some(path_var) = std::env::var_os("PATH") {
         #[cfg(windows)]
-        {
-            for ext in &extensions {
-                let candidate = dir.join(format!("{bin}{ext}"));
-                if candidate.is_file() {
-                    return Some(candidate);
+        let extensions: Vec<String> = std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
+            .split(';')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase())
+            .collect();
+
+        for dir in std::env::split_paths(&path_var) {
+            if !dir.is_dir() {
+                continue;
+            }
+
+            let direct = dir.join(bin);
+            if direct.is_file() {
+                return Some(direct);
+            }
+
+            #[cfg(windows)]
+            {
+                for ext in &extensions {
+                    let candidate = dir.join(format!("{bin}{ext}"));
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
                 }
             }
         }
@@ -156,6 +156,12 @@ fn find_executable(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
 
     #[cfg(windows)]
     {
+        let extensions: Vec<String> = std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
+            .split(';')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase())
+            .collect();
         let mut fallback_dirs: Vec<PathBuf> = Vec::new();
         if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
             fallback_dirs.push(
@@ -286,7 +292,16 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = &bin_dir;
+        return Err(
+            "Desktop Tectonic binaries are not compatible with Android. Bundle an aarch64-linux-android TeX engine in jniLibs or use a WASM/remote backend."
+                .to_string(),
+        );
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
         let target = if cfg!(target_os = "macos") {
             if cfg!(target_arch = "aarch64") {

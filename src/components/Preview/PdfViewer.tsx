@@ -11,6 +11,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useWorkspaceStore } from "../../store/workspaceStore";
+import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -23,9 +24,11 @@ export function PdfViewer() {
     compiling,
     inverseSyncAtPdf,
   } = useWorkspaceStore();
+  const { isAndroid } = useResponsiveLayout();
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pagesHostRef = useRef<HTMLDivElement | null>(null);
+  const userScaledRef = useRef(false);
 
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -36,9 +39,13 @@ export function PdfViewer() {
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
 
+  // Android System WebView cannot render application/pdf inside <iframe>,
+  // so automatically use the PDF.js canvas renderer on Android.
+  const useCanvasRenderer = synctexMode || isAndroid;
+
   // Create native Blob URL for crisp vector PDF rendering in WebView2
   useEffect(() => {
-    if (!pdfBytes || pdfBytes.byteLength === 0) {
+    if (useCanvasRenderer || !pdfBytes || pdfBytes.byteLength === 0) {
       setPdfBlobUrl(null);
       return;
     }
@@ -50,10 +57,10 @@ export function PdfViewer() {
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [pdfBytes, pdfRevision]);
+  }, [pdfBytes, pdfRevision, useCanvasRenderer]);
 
   useEffect(() => {
-    if (!synctexMode) return;
+    if (!useCanvasRenderer) return;
     let cancelled = false;
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
     let observer: IntersectionObserver | null = null;
@@ -84,6 +91,20 @@ export function PdfViewer() {
         if (cancelled) return;
         const baseVp = firstPage.getViewport({ scale: 1 });
         setPageNaturalWidth(baseVp.width);
+
+        // Auto-fit PDF width on narrow/mobile screens before manual zoom
+        const hostWidth = scrollRef.current?.clientWidth ?? 0;
+        if (!userScaledRef.current && hostWidth > 0 && hostWidth < baseVp.width + 32) {
+          const fitScale = Math.min(
+            2.5,
+            Math.max(0.4, Number(((hostWidth - 32) / baseVp.width).toFixed(2)))
+          );
+          if (Math.abs(fitScale - scale) > 0.03) {
+            setScale(fitScale);
+            return;
+          }
+        }
+
         const defaultVp = firstPage.getViewport({ scale: scale * dpr });
         const defaultW = Math.round(defaultVp.width / dpr);
         const defaultH = Math.round(defaultVp.height / dpr);
@@ -157,7 +178,7 @@ export function PdfViewer() {
         void loadingTask.destroy();
       }
     };
-  }, [pdfBytes, pdfRevision, scale, synctexMode]);
+  }, [pdfBytes, pdfRevision, scale, useCanvasRenderer]);
 
   // Highlight forward SyncTeX target
   useEffect(() => {
@@ -213,6 +234,7 @@ export function PdfViewer() {
   const fitToWidth = () => {
     const container = scrollRef.current;
     if (!container || pageNaturalWidth <= 0) return;
+    userScaledRef.current = true;
     const available = Math.max(200, container.clientWidth - 40);
     const nextScale = Math.min(2.5, Math.max(0.4, Number((available / pageNaturalWidth).toFixed(2))));
     setScale(nextScale);
@@ -229,7 +251,7 @@ export function PdfViewer() {
         </div>
 
         <div className="pdf-toolbar-group">
-          {synctexMode && (
+          {useCanvasRenderer && (
             <>
               <button
                 type="button"
@@ -259,9 +281,10 @@ export function PdfViewer() {
                 type="button"
                 className="icon-btn"
                 title="Zoom Out"
-                onClick={() =>
-                  setScale((s) => Math.max(0.5, Number((s - 0.15).toFixed(2))))
-                }
+                onClick={() => {
+                  userScaledRef.current = true;
+                  setScale((s) => Math.max(0.5, Number((s - 0.15).toFixed(2))));
+                }}
               >
                 <ZoomOut size={14} />
               </button>
@@ -270,9 +293,10 @@ export function PdfViewer() {
                 type="button"
                 className="icon-btn"
                 title="Zoom In"
-                onClick={() =>
-                  setScale((s) => Math.min(2.5, Number((s + 0.15).toFixed(2))))
-                }
+                onClick={() => {
+                  userScaledRef.current = true;
+                  setScale((s) => Math.min(2.5, Number((s + 0.15).toFixed(2))));
+                }}
               >
                 <ZoomIn size={14} />
               </button>
@@ -313,7 +337,7 @@ export function PdfViewer() {
       </div>
 
       <div
-        className={`pdf-scroll ${!synctexMode && pdfBlobUrl ? "pdf-scroll-native" : ""}`}
+        className={`pdf-scroll ${!useCanvasRenderer && pdfBlobUrl ? "pdf-scroll-native" : ""}`}
         ref={scrollRef}
       >
         {renderError ? (
@@ -323,11 +347,10 @@ export function PdfViewer() {
         ) : !pdfBytes ? (
           <div className="empty-pane">
             <p>
-              Click <strong>Compile</strong> (or press <code>Ctrl+S</code>) to
-              build your PDF.
+              Click <strong>Compile</strong> to build your PDF.
             </p>
           </div>
-        ) : !synctexMode && pdfBlobUrl ? (
+        ) : !useCanvasRenderer && pdfBlobUrl ? (
           <iframe
             key={pdfBlobUrl}
             src={`${pdfBlobUrl}#view=FitH`}

@@ -1,9 +1,9 @@
 use crate::watcher::{watch_workspace, WatcherState};
 use serde::Serialize;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -24,6 +24,65 @@ pub struct WorkspaceInfo {
     pub root_path: String,
     pub name: String,
     pub files: Vec<WorkspaceEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformInfo {
+    pub os: String,
+    pub arch: String,
+    pub is_mobile: bool,
+    pub is_android: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileWorkspaceSummary {
+    pub name: String,
+    pub root_path: String,
+}
+
+#[tauri::command]
+pub fn get_platform_info() -> PlatformInfo {
+    PlatformInfo {
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        is_mobile: cfg!(any(target_os = "android", target_os = "ios")),
+        is_android: cfg!(target_os = "android"),
+    }
+}
+
+#[tauri::command]
+pub fn get_mobile_workspaces_root(app: AppHandle) -> Result<String, String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
+    let workspaces = base.join("workspaces");
+    fs::create_dir_all(&workspaces)
+        .map_err(|e| format!("Failed to create workspaces directory: {e}"))?;
+    Ok(workspaces.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn list_mobile_workspaces(app: AppHandle) -> Result<Vec<MobileWorkspaceSummary>, String> {
+    let root_str = get_mobile_workspaces_root(app)?;
+    let root = PathBuf::from(&root_str);
+    let mut result = Vec::new();
+    let entries = fs::read_dir(&root)
+        .map_err(|e| format!("Failed to list mobile workspaces: {e}"))?;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            result.push(MobileWorkspaceSummary {
+                name,
+                root_path: path.to_string_lossy().into_owned(),
+            });
+        }
+    }
+    result.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(result)
 }
 
 const STARTER_MAIN_TEX: &str = r#"\documentclass[11pt,a4paper]{article}

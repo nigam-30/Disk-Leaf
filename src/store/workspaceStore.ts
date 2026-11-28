@@ -8,10 +8,13 @@ import {
   diffSnapshot,
   exportPdf,
   exportProjectZip,
+  getMobileWorkspacesRoot,
+  getPlatformInfo,
   importExternalFile,
   importProjectZip,
   installTectonic,
   installLatexLibraries,
+  listMobileWorkspaces,
   listSnapshots,
   listWorkspaceFiles,
   openWorkspace,
@@ -30,6 +33,8 @@ import {
   writeFileText,
   type EngineInfo,
   type ForwardSyncLocation,
+  type MobileWorkspaceSummary,
+  type PlatformInfo,
   type SnapshotFileDiff,
   type SnapshotInfo,
   type WorkspaceEntry,
@@ -116,6 +121,9 @@ function findFirstTexFile(entries: WorkspaceEntry[]): string | null {
 }
 
 interface WorkspaceState {
+  platformInfo: PlatformInfo | null;
+  mobileWorkspaces: MobileWorkspaceSummary[];
+
   engines: EngineInfo[];
   enginesLoading: boolean;
   selectedEngine: string;
@@ -156,6 +164,9 @@ interface WorkspaceState {
   installingTectonic: boolean;
   installingLatexLibs: boolean;
 
+  initPlatform: () => Promise<void>;
+  loadMobileWorkspaces: () => Promise<void>;
+  closeWorkspace: () => void;
   scanEngines: () => Promise<void>;
   setSelectedEngine: (engine: string) => void;
   setEntryFile: (relPath: string) => void;
@@ -206,6 +217,9 @@ interface WorkspaceState {
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+  platformInfo: null,
+  mobileWorkspaces: [],
+
   engines: [],
   enginesLoading: false,
   selectedEngine: "pdflatex",
@@ -242,6 +256,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   preflightIssues: [],
   installingTectonic: false,
   installingLatexLibs: false,
+
+  initPlatform: async () => {
+    try {
+      const info = await getPlatformInfo();
+      set({ platformInfo: info });
+      if (info.isMobile) {
+        await get().loadMobileWorkspaces();
+      }
+    } catch {
+      // Non-fatal fallback to browser heuristics
+    }
+  },
+
+  loadMobileWorkspaces: async () => {
+    try {
+      const list = await listMobileWorkspaces();
+      set({ mobileWorkspaces: list });
+    } catch {
+      // Ignore if unavailable
+    }
+  },
+
+  closeWorkspace: () => {
+    set({
+      rootPath: null,
+      workspaceName: null,
+      files: [],
+      entryFile: null,
+      tabs: [],
+      activeTabPath: null,
+      pdfBytes: null,
+      pdfRelPath: null,
+      rawLog: "",
+      stdoutLines: [],
+      diagnostics: [],
+      preflightIssues: [],
+      snapshots: [],
+      snapshotDiffModal: null,
+      compileSuccess: null,
+      compileDurationMs: null,
+      statusMessage: null,
+      errorMessage: null,
+    });
+    if (get().platformInfo?.isMobile) {
+      void get().loadMobileWorkspaces();
+    }
+  },
 
   scanEngines: async () => {
     set({ enginesLoading: true });
@@ -395,9 +456,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   importZipPath: async (zipPath) => {
     const currentRoot = get().rootPath;
-    const destDir =
-      currentRoot ??
-      (await pickFolderDialog("Select Destination Folder to Extract ZIP"));
+    let destDir = currentRoot;
+    if (!destDir) {
+      if (get().platformInfo?.isMobile) {
+        const baseRoot = await getMobileWorkspacesRoot();
+        const zipBase =
+          zipPath
+            .split(/[/\\]/)
+            .pop()
+            ?.replace(/\.zip$/i, "") || `project-${Date.now()}`;
+        destDir = `${baseRoot}/${zipBase}`;
+      } else {
+        destDir = await pickFolderDialog("Select Destination Folder to Extract ZIP");
+      }
+    }
     if (!destDir) return;
 
     set({ errorMessage: null, statusMessage: "Importing ZIP archive..." });
@@ -483,21 +555,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const content = await readFileText(rootPath, relPath);
       const name = relPath.split("/").pop() ?? relPath;
-      set((state) => ({
-        tabs: [
-          ...state.tabs,
-          {
-            relPath,
-            name,
-            content,
-            savedContent: content,
-            dirty: false,
-          },
-        ],
-        activeTabPath: relPath,
-        entryFile:
-          state.entryFile ?? (relPath.toLowerCase().endsWith(".tex") ? relPath : null),
-      }));
+      set((state) => {
+        if (state.tabs.some((t) => t.relPath === relPath)) {
+          return { activeTabPath: relPath };
+        }
+        return {
+          tabs: [
+            ...state.tabs,
+            {
+              relPath,
+              name,
+              content,
+              savedContent: content,
+              dirty: false,
+            },
+          ],
+          activeTabPath: relPath,
+          entryFile:
+            state.entryFile ?? (relPath.toLowerCase().endsWith(".tex") ? relPath : null),
+        };
+      });
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
     }
@@ -614,16 +691,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   deleteItem: async (relPath) => {
-    const { rootPath, tabs } = get();
+    const { rootPath } = get();
     if (!rootPath) return;
     try {
       await deleteEntry(rootPath, relPath);
       const prefix = `${relPath}/`;
-      for (const tab of tabs) {
-        if (tab.relPath === relPath || tab.relPath.startsWith(prefix)) {
-          get().closeTab(tab.relPath);
-        }
-      }
+      set((state) => {
+        const nextTabs = state.tabs.filter(
+          (t) => t.relPath !== relPath && !t.relPath.startsWith(prefix)
+        );
+        const activeRemoved =
+          state.activeTabPath !== null &&
+          (state.activeTabPath === relPath ||
+            state.activeTabPath.startsWith(prefix));
+        return {
+          tabs: nextTabs,
+          activeTabPath: activeRemoved ? (nextTabs[0]?.relPath ?? null) : state.activeTabPath,
+        };
+      });
       await get().refreshFileTree();
       void get().runPreflight();
     } catch (err) {
