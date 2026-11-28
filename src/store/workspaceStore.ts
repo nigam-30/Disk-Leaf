@@ -331,7 +331,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const normalized = filePath.replace(/\\/g, "/");
     const lastSlash = normalized.lastIndexOf("/");
     if (lastSlash < 0) return;
-    const parentDir = filePath.slice(0, lastSlash);
+    // Preserve trailing slash for Windows drive roots like "C:/"
+    const isDriveRoot = lastSlash === 2 && normalized[1] === ":";
+    const parentDir = isDriveRoot
+      ? filePath.slice(0, lastSlash + 1)
+      : filePath.slice(0, lastSlash);
     const fileName = normalized.slice(lastSlash + 1);
     if (!parentDir || !fileName) return;
 
@@ -882,9 +886,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ snapshotsLoading: true });
     try {
       const snapshots = await listSnapshots(rootPath);
+      if (get().rootPath !== rootPath) return;
       set({ snapshots, snapshotsLoading: false });
     } catch {
-      set({ snapshotsLoading: false });
+      if (get().rootPath === rootPath) {
+        set({ snapshotsLoading: false });
+      }
     }
   },
 
@@ -949,19 +956,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const allPaths = flattenAllFiles(files);
     const editablePaths = flattenEditableFiles(files);
     const textFiles: Record<string, string> = {};
+    const openTabMap = new Map(tabs.map((t) => [t.relPath, t.content]));
+    const diskPaths: string[] = [];
 
     for (const relPath of editablePaths) {
-      const openTab = tabs.find((t) => t.relPath === relPath);
-      if (openTab) {
-        textFiles[relPath] = openTab.content;
+      const openContent = openTabMap.get(relPath);
+      if (openContent !== undefined) {
+        textFiles[relPath] = openContent;
       } else {
+        diskPaths.push(relPath);
+      }
+    }
+
+    await Promise.all(
+      diskPaths.map(async (relPath) => {
         try {
           textFiles[relPath] = await readFileText(rootPath, relPath);
         } catch {
           // Skip unreadable files
         }
-      }
-    }
+      })
+    );
 
     const issues = runPreflightCheck(
       textFiles,
@@ -969,6 +984,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       rawLog,
       entryFile ?? "main.tex"
     );
+    if (get().rootPath !== rootPath) return;
     set({ preflightIssues: issues });
   },
 

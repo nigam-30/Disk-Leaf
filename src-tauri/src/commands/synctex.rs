@@ -22,26 +22,58 @@ pub struct InverseSyncLocation {
 }
 
 fn find_synctex() -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH")?;
     #[cfg(windows)]
     let exts = [".exe", ".cmd", ".bat"];
 
-    for dir in std::env::split_paths(&path_var) {
-        if !dir.is_dir() {
-            continue;
-        }
-        let direct = dir.join("synctex");
-        if direct.is_file() {
-            return Some(direct);
-        }
-        #[cfg(windows)]
-        for ext in exts {
-            let cand = dir.join(format!("synctex{ext}"));
-            if cand.is_file() {
-                return Some(cand);
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            if !dir.is_dir() {
+                continue;
+            }
+            let direct = dir.join("synctex");
+            if direct.is_file() {
+                return Some(direct);
+            }
+            #[cfg(windows)]
+            for ext in exts {
+                let cand = dir.join(format!("synctex{ext}"));
+                if cand.is_file() {
+                    return Some(cand);
+                }
             }
         }
     }
+
+    #[cfg(windows)]
+    {
+        let mut fallback_dirs: Vec<PathBuf> = Vec::new();
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            fallback_dirs.push(
+                PathBuf::from(local_app_data)
+                    .join("Programs")
+                    .join("MiKTeX")
+                    .join("miktex")
+                    .join("bin")
+                    .join("x64"),
+            );
+        }
+        fallback_dirs.push(PathBuf::from(r"C:\Program Files\MiKTeX\miktex\bin\x64"));
+        for year in ["2026", "2025", "2024", "2023"] {
+            fallback_dirs.push(PathBuf::from(format!(r"C:\texlive\{year}\bin\windows")));
+        }
+        for dir in fallback_dirs {
+            if !dir.is_dir() {
+                continue;
+            }
+            for ext in exts {
+                let cand = dir.join(format!("synctex{ext}"));
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+
     None
 }
 

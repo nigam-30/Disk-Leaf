@@ -28,8 +28,24 @@ const SNAPSHOT_EXTENSIONS: &[&str] = &[
     "tex", "bib", "cls", "sty", "bst", "txt", "md", "json", "yaml", "yml",
 ];
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(0);
+
 fn snapshots_root(root: &Path) -> PathBuf {
     root.join(".diskleaf").join("snapshots")
+}
+
+fn validate_snapshot_id(snapshot_id: &str) -> Result<&str, String> {
+    let trimmed = snapshot_id.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+    {
+        return Err(format!("Invalid snapshot id: {snapshot_id}"));
+    }
+    Ok(trimmed)
 }
 
 fn is_snapshot_source(rel: &str) -> bool {
@@ -82,7 +98,8 @@ pub fn create_snapshot(root: String, label: Option<String>) -> Result<SnapshotIn
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let id = format!("snap-{now_ms}");
+    let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let id = format!("snap-{now_ms}-{seq}");
     let snap_dir = snapshots_root(&root_path).join(&id);
     let files_dir = snap_dir.join("files");
     fs::create_dir_all(&files_dir)
@@ -113,6 +130,19 @@ pub fn create_snapshot(root: String, label: Option<String>) -> Result<SnapshotIn
         .map_err(|e| format!("Failed to serialize snapshot manifest: {e}"))?;
     fs::write(snap_dir.join("manifest.json"), manifest)
         .map_err(|e| format!("Failed to write snapshot manifest: {e}"))?;
+
+    // Prune old automatic pre-build snapshots beyond the most recent 25
+    const MAX_AUTO_SNAPSHOTS: usize = 25;
+    if let Ok(all) = list_snapshots(root) {
+        let auto_snaps: Vec<_> = all
+            .into_iter()
+            .filter(|s| s.label.starts_with("Before "))
+            .collect();
+        for old in auto_snaps.into_iter().skip(MAX_AUTO_SNAPSHOTS) {
+            let old_dir = snapshots_root(&root_path).join(&old.id);
+            let _ = fs::remove_dir_all(old_dir);
+        }
+    }
 
     Ok(info)
 }
@@ -146,8 +176,9 @@ pub fn list_snapshots(root: String) -> Result<Vec<SnapshotInfo>, String> {
 
 #[tauri::command]
 pub fn diff_snapshot(root: String, snapshot_id: String) -> Result<Vec<SnapshotFileDiff>, String> {
+    let valid_id = validate_snapshot_id(&snapshot_id)?;
     let root_path = PathBuf::from(&root);
-    let files_dir = snapshots_root(&root_path).join(&snapshot_id).join("files");
+    let files_dir = snapshots_root(&root_path).join(valid_id).join("files");
     if !files_dir.is_dir() {
         return Err(format!("Snapshot not found: {snapshot_id}"));
     }
@@ -202,16 +233,26 @@ pub fn diff_snapshot(root: String, snapshot_id: String) -> Result<Vec<SnapshotFi
 
 #[tauri::command]
 pub fn restore_snapshot(root: String, snapshot_id: String) -> Result<(), String> {
+    let valid_id = validate_snapshot_id(&snapshot_id)?;
     let root_path = PathBuf::from(&root);
-    let files_dir = snapshots_root(&root_path).join(&snapshot_id).join("files");
+    let files_dir = snapshots_root(&root_path).join(valid_id).join("files");
     if !files_dir.is_dir() {
         return Err(format!("Snapshot not found: {snapshot_id}"));
     }
 
     // Create safety backup before restoring
-    let _ = create_snapshot(root.clone(), Some(format!("Before restore ({snapshot_id})")));
+    let _ = create_snapshot(root.clone(), Some(format!("Before restore ({valid_id})")));
 
     let snap_sources = collect_workspace_sources(&files_dir);
+    let curr_sources = collect_workspace_sources(&root_path);
+
+    // Remove source files created after the snapshot was taken
+    for (rel, curr_abs) in curr_sources {
+        if !snap_sources.contains_key(&rel) {
+            let _ = fs::remove_file(curr_abs);
+        }
+    }
+
     for (rel, snap_abs) in snap_sources {
         let dest_abs = resolve_safe_path(&root_path, &rel)?;
         if let Some(parent) = dest_abs.parent() {

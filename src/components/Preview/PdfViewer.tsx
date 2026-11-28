@@ -42,8 +42,9 @@ export function PdfViewer() {
       setPdfBlobUrl(null);
       return;
     }
-    const copy = new Uint8Array(pdfBytes);
-    const blob = new Blob([copy], { type: "application/pdf" });
+    const blob = new Blob([pdfBytes as Uint8Array<ArrayBuffer>], {
+      type: "application/pdf",
+    });
     const url = URL.createObjectURL(blob);
     setPdfBlobUrl(url);
     return () => {
@@ -55,6 +56,7 @@ export function PdfViewer() {
     if (!synctexMode) return;
     let cancelled = false;
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+    let observer: IntersectionObserver | null = null;
 
     async function renderPdf() {
       const host = pagesHostRef.current;
@@ -78,43 +80,66 @@ export function PdfViewer() {
         setCurrentPage((prev) => Math.min(Math.max(1, prev), pdfDoc.numPages));
 
         const dpr = window.devicePixelRatio || 1;
-        for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
-          if (cancelled) break;
-          const page = await pdfDoc.getPage(pageNum);
-          if (pageNum === 1) {
-            const baseVp = page.getViewport({ scale: 1 });
-            setPageNaturalWidth(baseVp.width);
-          }
-          const viewport = page.getViewport({ scale: scale * dpr });
-          const cssWidth = Math.round(viewport.width / dpr);
-          const cssHeight = Math.round(viewport.height / dpr);
+        const firstPage = await pdfDoc.getPage(1);
+        if (cancelled) return;
+        const baseVp = firstPage.getViewport({ scale: 1 });
+        setPageNaturalWidth(baseVp.width);
+        const defaultVp = firstPage.getViewport({ scale: scale * dpr });
+        const defaultW = Math.round(defaultVp.width / dpr);
+        const defaultH = Math.round(defaultVp.height / dpr);
 
+        const renderedPages = new Set<number>();
+        const renderPage = async (pageNum: number, wrapper: HTMLDivElement) => {
+          if (cancelled || renderedPages.has(pageNum)) return;
+          renderedPages.add(pageNum);
+          try {
+            const page = await pdfDoc.getPage(pageNum);
+            if (cancelled) return;
+            const viewport = page.getViewport({ scale: scale * dpr });
+            const cssWidth = Math.round(viewport.width / dpr);
+            const cssHeight = Math.round(viewport.height / dpr);
+            wrapper.style.width = `${cssWidth}px`;
+            wrapper.style.height = `${cssHeight}px`;
+
+            const canvas = document.createElement("canvas");
+            canvas.className = "pdf-page-canvas";
+            canvas.width = Math.round(viewport.width);
+            canvas.height = Math.round(viewport.height);
+            canvas.style.width = `${cssWidth}px`;
+            canvas.style.height = `${cssHeight}px`;
+
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return;
+            await page.render({ canvasContext: ctx, canvas, viewport }).promise;
+            if (!cancelled) {
+              wrapper.appendChild(canvas);
+            }
+          } catch {
+            renderedPages.delete(pageNum);
+          }
+        };
+
+        observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                const el = entry.target as HTMLDivElement;
+                const p = Number(el.dataset.page ?? "0");
+                if (p > 0) void renderPage(p, el);
+              }
+            }
+          },
+          { root: scrollRef.current, rootMargin: "400px 0px" }
+        );
+
+        for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
           const wrapper = document.createElement("div");
           wrapper.className = "pdf-page-wrap";
           wrapper.dataset.page = String(pageNum);
-          wrapper.style.width = `${cssWidth}px`;
-          wrapper.style.height = `${cssHeight}px`;
-
-          const canvas = document.createElement("canvas");
-          canvas.className = "pdf-page-canvas";
-          canvas.width = Math.round(viewport.width);
-          canvas.height = Math.round(viewport.height);
-          canvas.style.width = `${cssWidth}px`;
-          canvas.style.height = `${cssHeight}px`;
-
-          const ctx = canvas.getContext("2d");
-          if (!ctx) continue;
-
-          await page.render({
-            canvasContext: ctx,
-            canvas,
-            viewport,
-          }).promise;
-
-          if (!cancelled) {
-            wrapper.appendChild(canvas);
-            host.appendChild(wrapper);
-          }
+          wrapper.style.width = `${defaultW}px`;
+          wrapper.style.height = `${defaultH}px`;
+          host.appendChild(wrapper);
+          observer.observe(wrapper);
         }
       } catch (err) {
         if (!cancelled) {
@@ -127,6 +152,7 @@ export function PdfViewer() {
 
     return () => {
       cancelled = true;
+      observer?.disconnect();
       if (loadingTask) {
         void loadingTask.destroy();
       }

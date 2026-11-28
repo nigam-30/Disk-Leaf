@@ -10,11 +10,15 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command as TokioCommand;
 use tokio::sync::oneshot;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+static NEXT_COMPILE_ID: AtomicU64 = AtomicU64::new(1);
+
 pub struct CompilerState {
-    cancel_tx: Mutex<Option<oneshot::Sender<()>>>,
+    cancel_tx: Mutex<Option<(u64, oneshot::Sender<()>)>>,
 }
 
 impl Default for CompilerState {
@@ -260,13 +264,14 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
     {
         let url = "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.15.0/tectonic-0.15.0-x86_64-pc-windows-msvc.zip";
         let zip_path = bin_dir.join("tectonic.zip");
+        let esc = |p: &Path| p.to_string_lossy().replace('\'', "''");
         let script = format!(
             "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '{}' -OutFile '{}'; Expand-Archive -Path '{}' -DestinationPath '{}' -Force; Remove-Item '{}' -Force",
             url,
-            zip_path.to_string_lossy(),
-            zip_path.to_string_lossy(),
-            bin_dir.to_string_lossy(),
-            zip_path.to_string_lossy()
+            esc(&zip_path),
+            esc(&zip_path),
+            esc(&bin_dir),
+            esc(&zip_path)
         );
         let mut cmd = TokioCommand::new("powershell");
         cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
@@ -345,7 +350,7 @@ pub fn stop_compile(state: State<CompilerState>) -> Result<(), String> {
         .cancel_tx
         .lock()
         .map_err(|e| format!("Compiler state lock poisoned: {e}"))?;
-    if let Some(tx) = guard.take() {
+    if let Some((_, tx)) = guard.take() {
         let _ = tx.send(());
     }
     Ok(())
@@ -385,16 +390,17 @@ pub async fn compile_project(
     fs::create_dir_all(&build_abs)
         .map_err(|e| format!("Failed to create build directory {build_rel}: {e}"))?;
 
+    let compile_id = NEXT_COMPILE_ID.fetch_add(1, Ordering::Relaxed);
     let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
     {
         let mut guard = state
             .cancel_tx
             .lock()
             .map_err(|e| format!("Compiler state lock poisoned: {e}"))?;
-        if let Some(prev) = guard.take() {
+        if let Some((_, prev)) = guard.take() {
             let _ = prev.send(());
         }
-        *guard = Some(cancel_tx);
+        *guard = Some((compile_id, cancel_tx));
     }
 
     let started = Instant::now();
@@ -496,7 +502,9 @@ pub async fn compile_project(
     };
 
     if let Ok(mut guard) = state.cancel_tx.lock() {
-        *guard = None;
+        if guard.as_ref().is_some_and(|(id, _)| *id == compile_id) {
+            *guard = None;
+        }
     }
 
     let stdout_text = out_task.await.unwrap_or_default();

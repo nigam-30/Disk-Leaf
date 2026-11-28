@@ -5,26 +5,60 @@ import { useWorkspaceStore } from "../../store/workspaceStore";
 function computeLineDiff(oldText: string, newText: string) {
   const oldLines = oldText.split(/\r?\n/);
   const newLines = newText.split(/\r?\n/);
-  const maxLen = Math.max(oldLines.length, newLines.length);
+  const m = oldLines.length;
+  const n = newLines.length;
   const rows: Array<{
     type: "same" | "removed" | "added";
     lineNum: number;
     text: string;
   }> = [];
 
-  for (let i = 0; i < maxLen; i++) {
-    const o = oldLines[i];
-    const n = newLines[i];
-    if (o === n && o !== undefined) {
-      rows.push({ type: "same", lineNum: i + 1, text: o });
-    } else {
-      if (o !== undefined) {
-        rows.push({ type: "removed", lineNum: i + 1, text: o });
-      }
-      if (n !== undefined) {
-        rows.push({ type: "added", lineNum: i + 1, text: n });
+  // Fallback for very large files to keep DP memory bounded
+  if (m * n > 250_000) {
+    const maxLen = Math.max(m, n);
+    for (let i = 0; i < maxLen; i++) {
+      const o = oldLines[i];
+      const nLine = newLines[i];
+      if (o === nLine && o !== undefined) {
+        rows.push({ type: "same", lineNum: i + 1, text: o });
+      } else {
+        if (o !== undefined) rows.push({ type: "removed", lineNum: i + 1, text: o });
+        if (nLine !== undefined) rows.push({ type: "added", lineNum: i + 1, text: nLine });
       }
     }
+    return rows;
+  }
+
+  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] =
+        oldLines[i] === newLines[j]
+          ? 1 + dp[i + 1][j + 1]
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (oldLines[i] === newLines[j]) {
+      rows.push({ type: "same", lineNum: j + 1, text: oldLines[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      rows.push({ type: "removed", lineNum: i + 1, text: oldLines[i] });
+      i++;
+    } else {
+      rows.push({ type: "added", lineNum: j + 1, text: newLines[j] });
+      j++;
+    }
+  }
+  while (i < m) {
+    rows.push({ type: "removed", lineNum: i + 1, text: oldLines[i++] });
+  }
+  while (j < n) {
+    rows.push({ type: "added", lineNum: j + 1, text: newLines[j++] });
   }
   return rows;
 }
