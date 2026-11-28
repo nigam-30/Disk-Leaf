@@ -50,6 +50,10 @@ export async function installTectonic(): Promise<EngineInfo> {
   return invoke<EngineInfo>("install_tectonic");
 }
 
+export async function installLatexLibraries(): Promise<string> {
+  return invoke<string>("install_latex_libraries");
+}
+
 export async function pickFolderDialog(title = "Open or Create LaTeX Project Folder"): Promise<string | null> {
   const selected = await open({
     directory: true,

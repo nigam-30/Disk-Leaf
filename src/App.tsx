@@ -58,6 +58,8 @@ function App() {
     clearMessages,
     installingTectonic,
     installZeroConfigTectonic,
+    installingLatexLibs,
+    installOverleafLatexLibraries,
   } = useWorkspaceStore();
 
   useEffect(() => {
@@ -388,6 +390,18 @@ function App() {
                     : "Install Tectonic (Zero-Config)"}
                 </button>
               )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-lg"
+                disabled={installingLatexLibs || installingTectonic}
+                onClick={() => void installOverleafLatexLibraries()}
+                title="Install Overleaf/Prism standard LaTeX packages & enable auto-install"
+              >
+                <Download size={15} />
+                {installingLatexLibs
+                  ? "Installing LaTeX Libraries..."
+                  : "Install Overleaf/Prism Libraries"}
+              </button>
             </div>
 
             <div className="engine-grid">

@@ -11,6 +11,7 @@ import {
   importExternalFile,
   importProjectZip,
   installTectonic,
+  installLatexLibraries,
   listSnapshots,
   listWorkspaceFiles,
   openWorkspace,
@@ -153,6 +154,7 @@ interface WorkspaceState {
   } | null;
   preflightIssues: PreflightIssue[];
   installingTectonic: boolean;
+  installingLatexLibs: boolean;
 
   scanEngines: () => Promise<void>;
   setSelectedEngine: (engine: string) => void;
@@ -200,6 +202,7 @@ interface WorkspaceState {
   restoreFromSnapshot: (snapshotId: string) => Promise<void>;
   runPreflight: () => Promise<void>;
   installZeroConfigTectonic: () => Promise<void>;
+  installOverleafLatexLibraries: () => Promise<void>;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -238,6 +241,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   snapshotDiffModal: null,
   preflightIssues: [],
   installingTectonic: false,
+  installingLatexLibs: false,
 
   scanEngines: async () => {
     set({ enginesLoading: true });
@@ -1001,6 +1005,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch (err) {
       set({
         installingTectonic: false,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  installOverleafLatexLibraries: async () => {
+    set({ installingLatexLibs: true, errorMessage: null });
+    try {
+      const summary = await installLatexLibraries();
+      await get().scanEngines();
+      set({
+        installingLatexLibs: false,
+        statusMessage: summary,
+      });
+    } catch (err) {
+      set({
+        installingLatexLibs: false,
         errorMessage: err instanceof Error ? err.message : String(err),
       });
     }

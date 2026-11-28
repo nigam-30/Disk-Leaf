@@ -13,6 +13,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::compiler::detect_tex_engines,
             commands::compiler::install_tectonic,
+            commands::compiler::install_latex_libraries,
             commands::compiler::compile_project,
             commands::compiler::stop_compile,
             commands::fs_ops::open_workspace,

@@ -344,6 +344,89 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
     })
 }
 
+/// Curated Overleaf & Prism standard CTAN packages.
+const OVERLEAF_CORE_PACKAGES: &[&str] = &[
+    "amsmath", "amsfonts", "amssymb", "mathtools", "amsthm", "thmtools",
+    "geometry", "graphicx", "xcolor", "hyperref", "cleveref", "url", "xurl",
+    "booktabs", "tabularx", "multirow", "longtable", "array", "colortbl",
+    "enumitem", "fancyhdr", "titlesec", "microtype", "lmodern", "cm-super",
+    "babel", "csquotes", "caption", "subcaption", "float", "wrapfig",
+    "setspace", "parskip", "listings", "tcolorbox", "pgf", "pgfplots",
+    "siunitx", "mhchem", "chemfig", "algorithm2e", "algorithms", "algorithmicx",
+    "biblatex", "biber", "natbib", "ulem", "cancel", "physics", "braket",
+    "todonotes", "pdfpages", "epstopdf-pkg", "etoolbox", "environ",
+    "adjustbox", "rotating", "pdflscape", "appendix", "tocbibind",
+    "glossaries", "imakeidx", "beamer", "ieeetran", "acmart", "revtex", "minted",
+];
+
+#[tauri::command]
+pub async fn install_latex_libraries(app: AppHandle) -> Result<String, String> {
+    let mut actions: Vec<String> = Vec::new();
+
+    // 1. Ensure Tectonic (zero-config, auto-fetches any CTAN package on demand) is available.
+    let tectonic_info = install_tectonic(app.clone()).await?;
+    actions.push(format!(
+        "Tectonic ready ({})",
+        tectonic_info.version.unwrap_or_else(|| "installed".to_string())
+    ));
+
+    // 2. If MiKTeX is installed, enable on-the-fly auto-install and install Overleaf/Prism core packages.
+    if let Some(initexmf) = find_executable("initexmf", Some(&app)) {
+        let mut cmd = TokioCommand::new(&initexmf);
+        cmd.arg("--set-config-value=[MPM]AutoInstall=1");
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let _ = cmd.output().await;
+        actions.push("MiKTeX auto-install enabled".to_string());
+    }
+
+    if let Some(mpm) = find_executable("mpm", Some(&app)) {
+        let mut update_cmd = TokioCommand::new(&mpm);
+        update_cmd.arg("--update-db");
+        #[cfg(windows)]
+        update_cmd.creation_flags(CREATE_NO_WINDOW);
+        let _ = update_cmd.output().await;
+
+        let mut installed_count = 0usize;
+        for pkg in OVERLEAF_CORE_PACKAGES {
+            let mut pkg_cmd = TokioCommand::new(&mpm);
+            pkg_cmd.arg(format!("--install={pkg}"));
+            #[cfg(windows)]
+            pkg_cmd.creation_flags(CREATE_NO_WINDOW);
+            if let Ok(out) = pkg_cmd.output().await {
+                if out.status.success() {
+                    installed_count += 1;
+                }
+            }
+        }
+        actions.push(format!(
+            "MiKTeX synced {installed_count}/{} Overleaf/Prism core packages",
+            OVERLEAF_CORE_PACKAGES.len()
+        ));
+    } else if let Some(tlmgr) = find_executable("tlmgr", Some(&app)) {
+        let mut cmd = TokioCommand::new(&tlmgr);
+        cmd.arg("install");
+        cmd.args(OVERLEAF_CORE_PACKAGES);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let out = cmd
+            .output()
+            .await
+            .map_err(|e| format!("Failed to run tlmgr: {e}"))?;
+        if out.status.success() {
+            actions.push(format!(
+                "TeX Live installed {} Overleaf/Prism core packages",
+                OVERLEAF_CORE_PACKAGES.len()
+            ));
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr);
+            actions.push(format!("TeX Live tlmgr finished with warnings: {}", err.trim()));
+        }
+    }
+
+    Ok(actions.join(" • "))
+}
+
 #[tauri::command]
 pub fn stop_compile(state: State<CompilerState>) -> Result<(), String> {
     let mut guard = state
