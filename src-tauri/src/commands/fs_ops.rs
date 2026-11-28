@@ -89,7 +89,31 @@ pub fn resolve_safe_path(root: &Path, rel_path: &str) -> Result<PathBuf, String>
         }
     }
 
-    Ok(root.join(clean))
+    let candidate = root.join(&clean);
+
+    // Verify canonicalized nearest existing ancestor stays inside canonicalized root
+    // to prevent symlink or Windows junction escapes.
+    if let Ok(canon_root) = fs::canonicalize(root) {
+        let mut check = candidate.as_path();
+        loop {
+            if check.exists() {
+                if let Ok(canon_check) = fs::canonicalize(check) {
+                    if !canon_check.starts_with(&canon_root) {
+                        return Err(format!(
+                            "Path escapes workspace boundary via symlink/junction: {rel_path}"
+                        ));
+                    }
+                }
+                break;
+            }
+            match check.parent() {
+                Some(p) if p != check => check = p,
+                _ => break,
+            }
+        }
+    }
+
+    Ok(candidate)
 }
 
 fn to_rel_string(root: &Path, path: &Path) -> String {
@@ -315,9 +339,10 @@ pub fn import_external_file(
 }
 
 #[tauri::command]
-pub fn read_pdf_bytes(root: String, pdf_rel_path: String) -> Result<Vec<u8>, String> {
+pub fn read_pdf_bytes(root: String, pdf_rel_path: String) -> Result<tauri::ipc::Response, String> {
     let path = resolve_safe_path(Path::new(&root), &pdf_rel_path)?;
-    fs::read(&path).map_err(|e| format!("Failed to read PDF {pdf_rel_path}: {e}"))
+    let bytes = fs::read(&path).map_err(|e| format!("Failed to read PDF {pdf_rel_path}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -347,7 +372,6 @@ pub fn export_project_zip(
         .map_err(|e| format!("Failed to create zip file: {e}"))?;
     let mut zip = ZipWriter::new(zip_file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let mut buffer = Vec::new();
 
     for entry in WalkDir::new(&root_path).into_iter().filter_map(Result::ok) {
         let path = entry.path();
@@ -373,11 +397,9 @@ pub fn export_project_zip(
         } else if path.is_file() {
             zip.start_file(&rel, options)
                 .map_err(|e| format!("Failed to add file {rel} to zip: {e}"))?;
-            buffer.clear();
-            File::open(path)
-                .and_then(|mut f| f.read_to_end(&mut buffer))
+            let mut f = File::open(path)
                 .map_err(|e| format!("Failed to read {rel} for zip: {e}"))?;
-            zip.write_all(&buffer)
+            std::io::copy(&mut f, &mut zip)
                 .map_err(|e| format!("Failed to write {rel} to zip: {e}"))?;
         }
     }
@@ -412,7 +434,10 @@ pub fn import_project_zip(
     let mut can_strip = should_strip;
 
     if can_strip {
-        for i in 0..archive.len() {
+        const MAX_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
+    let mut total_extracted: u64 = 0;
+
+    for i in 0..archive.len() {
             let file = archive
                 .by_index(i)
                 .map_err(|e| format!("Failed to read zip entry: {e}"))?;
@@ -449,6 +474,9 @@ pub fn import_project_zip(
     } else {
         None
     };
+
+    const MAX_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
+    let mut total_extracted: u64 = 0;
 
     for i in 0..archive.len() {
         let mut file = archive
@@ -490,8 +518,13 @@ pub fn import_project_zip(
             }
             let mut out = File::create(&target_path)
                 .map_err(|e| format!("Failed to create file {rel_str}: {e}"))?;
-            std::io::copy(&mut file, &mut out)
+            let mut limited = (&mut file).take(MAX_ZIP_EXTRACT_BYTES.saturating_sub(total_extracted) + 1);
+            let written = std::io::copy(&mut limited, &mut out)
                 .map_err(|e| format!("Failed to extract file {rel_str}: {e}"))?;
+            total_extracted = total_extracted.saturating_add(written);
+            if total_extracted > MAX_ZIP_EXTRACT_BYTES {
+                return Err("ZIP extraction aborted: archive exceeds 512 MB uncompressed limit".to_string());
+            }
         }
     }
 

@@ -36,13 +36,24 @@ export function CodeEditor() {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const stateCacheRef = useRef<Map<string, EditorState>>(new Map());
   const activePathRef = useRef<string | null>(activeTabPath);
   const suppressUpdateRef = useRef(false);
 
   activePathRef.current = activeTabPath;
 
+  // Prune cached EditorStates for closed tabs
   useEffect(() => {
-    if (!containerRef.current) return;
+    const openPaths = new Set(tabs.map((t) => t.relPath));
+    for (const key of stateCacheRef.current.keys()) {
+      if (!openPaths.has(key)) {
+        stateCacheRef.current.delete(key);
+      }
+    }
+  }, [tabs]);
+
+  useEffect(() => {
+    if (!containerRef.current || !activeTabPath) return;
 
     const saveAndCompileKeymap = keymap.of([
       {
@@ -107,10 +118,14 @@ export function CodeEditor() {
       }),
     ];
 
-    const state = EditorState.create({
-      doc: activeTab?.content ?? "",
-      extensions,
-    });
+    const cachedState = stateCacheRef.current.get(activeTabPath);
+    const state =
+      cachedState && cachedState.doc.toString() === (activeTab?.content ?? "")
+        ? cachedState
+        : EditorState.create({
+            doc: activeTab?.content ?? "",
+            extensions,
+          });
 
     const view = new EditorView({
       state,
@@ -120,6 +135,7 @@ export function CodeEditor() {
     setCursorOffset(view.state.selection.main.head);
 
     return () => {
+      stateCacheRef.current.set(activeTabPath, view.state);
       view.destroy();
       viewRef.current = null;
     };

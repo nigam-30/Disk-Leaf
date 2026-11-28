@@ -109,6 +109,7 @@ function App() {
     let unlistenStdout: (() => void) | undefined;
     let unlistenFs: (() => void) | undefined;
     let unlistenDrop: (() => void) | undefined;
+    let fsDebounceTimer: number | undefined;
 
     void onCompileStdout((ev) => {
       appendStdoutLine(ev.line);
@@ -117,7 +118,13 @@ function App() {
     });
 
     void onFsChanged(() => {
-      void refreshFileTree();
+      if (fsDebounceTimer !== undefined) {
+        window.clearTimeout(fsDebounceTimer);
+      }
+      fsDebounceTimer = window.setTimeout(() => {
+        fsDebounceTimer = undefined;
+        void refreshFileTree();
+      }, 250);
     }).then((fn) => {
       unlistenFs = fn;
     });
@@ -135,6 +142,9 @@ function App() {
       });
 
     return () => {
+      if (fsDebounceTimer !== undefined) {
+        window.clearTimeout(fsDebounceTimer);
+      }
       unlistenStdout?.();
       unlistenFs?.();
       unlistenDrop?.();
@@ -226,6 +236,19 @@ function App() {
 
           {rootPath && (
             <>
+              {!hasAnyCompiler && !tectonicAvailable && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={installingTectonic}
+                  onClick={() => void installZeroConfigTectonic()}
+                  title="Install zero-config Tectonic LaTeX engine"
+                >
+                  <Download size={14} />
+                  {installingTectonic ? "Installing..." : "Install Tectonic"}
+                </button>
+              )}
+
               {compiling ? (
                 <button
                   type="button"

@@ -54,10 +54,14 @@ export function parseLatexLog(
   };
 
   // Matches -file-line-error format: ./main.tex:14: Undefined control sequence.
-  const fileLineErrorRe = /^(.+?\.(?:tex|sty|cls|bib)):(\d+):\s*(.+)$/i;
+  // Also handles Tectonic's optional "error: " / "warning: " / "note: " prefix.
+  const fileLineErrorRe =
+    /^(?:(?:error|warning|note):\s+)?(.+?\.(?:tex|sty|cls|bib)):(\d+):\s*(.+)$/i;
   // Matches LaTeX/Package warnings with line numbers
   const warningLineRe =
     /^(?:LaTeX|Package\s+\S+|Class\s+\S+)\s+Warning:\s*(.+?)\s+on input line\s+(\d+)/i;
+  const warningStartRe = /^(?:LaTeX|Package\s+\S+|Class\s+\S+)\s+Warning:\s*(.+)$/i;
+  const continuationLineRe = /\bon input line\s+(\d+)/i;
   // Matches Overfull/Underfull box warnings
   const boxWarningRe =
     /^((?:Overfull|Underfull)\s+\\[hv]box\s+.+?)\s+at lines?\s+(\d+)/i;
@@ -68,15 +72,7 @@ export function parseLatexLog(
     const flMatch = line.match(fileLineErrorRe);
     if (flMatch) {
       const [, file, lineStr, msg] = flMatch;
-      let fullMsg = msg;
-      // Append next line if it contains the offending token (e.g., l.14 \badcmd)
-      const next = lines[i + 1]?.trim();
-      if (next && !next.startsWith("l.") && !fileLineErrorRe.test(next) && next.length < 120) {
-        if (next.startsWith("<")) {
-          // skip
-        }
-      }
-      pushDiag(file, Number(lineStr), "error", fullMsg);
+      pushDiag(file, Number(lineStr), "error", msg);
       continue;
     }
 
@@ -98,6 +94,34 @@ export function parseLatexLog(
     if (warnMatch) {
       pushDiag(entryFile, Number(warnMatch[2]), "warning", warnMatch[1]);
       continue;
+    }
+
+    const warnStartMatch = line.match(warningStartRe);
+    if (warnStartMatch) {
+      let combined = warnStartMatch[1].trim();
+      let foundLine: number | null = null;
+      for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+        const cont = lines[j].trim();
+        if (!cont) break;
+        const cleaned = cont.replace(/^\([^)]+\)\s*/, "");
+        const lineMatch = cleaned.match(continuationLineRe);
+        if (lineMatch) {
+          foundLine = Number(lineMatch[1]);
+          const beforeLine = cleaned.replace(/\s*on input line\s+\d+\.?/i, "").trim();
+          if (beforeLine) combined = `${combined} ${beforeLine}`.trim();
+          i = j;
+          break;
+        }
+        if (cont.startsWith("(")) {
+          combined = `${combined} ${cleaned}`.trim();
+        } else {
+          break;
+        }
+      }
+      if (foundLine !== null) {
+        pushDiag(entryFile, foundLine, "warning", combined);
+        continue;
+      }
     }
 
     const boxMatch = line.match(boxWarningRe);
@@ -161,13 +185,21 @@ const PACKAGE_RULES: PackageRule[] = [
   },
 ];
 
+function stripTexComments(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/(?<!\\)%.*$/, ""))
+    .join("\n");
+}
+
 export function detectMissingPackages(texContent: string): MissingPackageSuggestion[] {
-  if (!texContent || !texContent.includes("\\documentclass")) {
+  const active = stripTexComments(texContent);
+  if (!active || !active.includes("\\documentclass")) {
     return [];
   }
   const missing: MissingPackageSuggestion[] = [];
   for (const rule of PACKAGE_RULES) {
-    if (rule.trigger.test(texContent) && !rule.installedCheck.test(texContent)) {
+    if (rule.trigger.test(active) && !rule.installedCheck.test(active)) {
       missing.push({
         packageName: rule.packageName,
         usePackageLine: rule.usePackageLine,
@@ -223,7 +255,7 @@ export function extractMathAtCursor(
       re: /\\begin\{(?:equation\*?|align\*?|gather\*?)\}([\s\S]+?)\\end\{(?:equation\*?|align\*?|gather\*?)\}/g,
       displayMode: true,
     },
-    { re: /(?<!\$)\$(?!\$)([^\n$]+?)(?<!\\)\$(?!\$)/g, displayMode: false },
+    { re: /(?<!\\)(?<!\$)\$(?!\$)([^\n$]+?)(?<!\\)\$(?!\$)/g, displayMode: false },
   ];
 
   for (const { re, displayMode } of patterns) {
@@ -287,13 +319,14 @@ export function runPreflightCheck(
         bibKeys.add(m[1].trim());
       }
     } else if (lower.endsWith(".tex")) {
+      const uncommented = stripTexComments(content);
       const labelRe = /\\label\{([^}]+)\}/g;
       let m: RegExpExecArray | null;
-      while ((m = labelRe.exec(content)) !== null) {
+      while ((m = labelRe.exec(uncommented)) !== null) {
         labels.add(m[1].trim());
       }
       const bibItemRe = /\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}/g;
-      while ((m = bibItemRe.exec(content)) !== null) {
+      while ((m = bibItemRe.exec(uncommented)) !== null) {
         bibKeys.add(m[1].trim());
       }
     }
@@ -303,23 +336,32 @@ export function runPreflightCheck(
   for (const [relPath, content] of Object.entries(textFiles)) {
     if (!relPath.toLowerCase().endsWith(".tex")) continue;
     const lines = content.split(/\r?\n/);
+    const fileDir = relPath.includes("/")
+      ? relPath.slice(0, relPath.lastIndexOf("/"))
+      : "";
 
     for (let i = 0; i < lines.length; i++) {
-      const lineText = lines[i];
+      const lineText = lines[i].replace(/(?<!\\)%.*$/, "");
+      if (!lineText.trim()) continue;
       const lineNum = i + 1;
 
       const refRe = /\\(?:eq|auto|page|c)?ref\{([^}]+)\}/g;
       let m: RegExpExecArray | null;
       while ((m = refRe.exec(lineText)) !== null) {
-        const key = m[1].trim();
-        if (key && !labels.has(key)) {
-          issues.push({
-            id: `ref-${relPath}-${lineNum}-${key}`,
-            kind: "unresolved-ref",
-            file: relPath,
-            line: lineNum,
-            message: `Unresolved reference \\ref{${key}}`,
-          });
+        const keys = m[1]
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean);
+        for (const key of keys) {
+          if (!labels.has(key)) {
+            issues.push({
+              id: `ref-${relPath}-${lineNum}-${key}`,
+              kind: "unresolved-ref",
+              file: relPath,
+              line: lineNum,
+              message: `Unresolved reference \\ref{${key}}`,
+            });
+          }
         }
       }
 
@@ -346,14 +388,15 @@ export function runPreflightCheck(
       while ((m = imgRe.exec(lineText)) !== null) {
         const rawImg = m[1].trim().replace(/\\/g, "/").replace(/^\.\//, "");
         const lowerImg = rawImg.toLowerCase();
-        const candidates = [
-          lowerImg,
-          `${lowerImg}.png`,
-          `${lowerImg}.jpg`,
-          `${lowerImg}.jpeg`,
-          `${lowerImg}.pdf`,
-          `${lowerImg}.eps`,
-        ];
+        const bases = fileDir ? [lowerImg, `${fileDir.toLowerCase()}/${lowerImg}`] : [lowerImg];
+        const candidates = bases.flatMap((base) => [
+          base,
+          `${base}.png`,
+          `${base}.jpg`,
+          `${base}.jpeg`,
+          `${base}.pdf`,
+          `${base}.eps`,
+        ]);
         if (!candidates.some((c) => pathSet.has(c))) {
           issues.push({
             id: `img-${relPath}-${lineNum}-${rawImg}`,

@@ -29,6 +29,9 @@ pub fn watch_workspace(
     *guard = None;
 
     let app_handle = app.clone();
+    let last_emit = std::sync::Arc::new(Mutex::new(
+        std::time::Instant::now() - std::time::Duration::from_secs(1),
+    ));
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
         if let Ok(event) = res {
             let only_ignored = event.paths.iter().all(|p| {
@@ -41,7 +44,12 @@ pub fn watch_workspace(
                     || s.contains("/.diskleaf/")
             });
             if !only_ignored {
-                let _ = app_handle.emit("fs:changed", ());
+                if let Ok(mut last) = last_emit.lock() {
+                    if last.elapsed() >= std::time::Duration::from_millis(150) {
+                        *last = std::time::Instant::now();
+                        let _ = app_handle.emit("fs:changed", ());
+                    }
+                }
             }
         }
     })

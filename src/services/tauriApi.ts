@@ -150,8 +150,8 @@ export async function importExternalFile(
 }
 
 export async function readPdfBytes(root: string, pdfRelPath: string): Promise<Uint8Array> {
-  const bytes = await invoke<number[]>("read_pdf_bytes", { root, pdfRelPath });
-  return new Uint8Array(bytes);
+  const buf = await invoke<ArrayBuffer>("read_pdf_bytes", { root, pdfRelPath });
+  return new Uint8Array(buf);
 }
 
 export async function exportPdf(
