@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { documentDir } from "@tauri-apps/api/path";
 import { FolderOpen, FolderPlus, X } from "lucide-react";
-import { pickFolderDialog } from "../../services/tauriApi";
+import {
+  getMobileWorkspacesRoot,
+  pickFolderDialog,
+} from "../../services/tauriApi";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { STEM_TEMPLATES } from "../../templates/stemTemplates";
 
@@ -13,7 +16,8 @@ interface NewProjectModalProps {
 const INVALID_FOLDER_CHARS = /[<>:"/\\|?*]/;
 
 export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
-  const { openFolderPath, applyTemplate } = useWorkspaceStore();
+  const { openFolderPath, applyTemplate, platformInfo } = useWorkspaceStore();
+  const isMobile = platformInfo?.isMobile ?? false;
 
   const [folderName, setFolderName] = useState("MyLatexProject");
   const [parentDir, setParentDir] = useState("");
@@ -25,11 +29,14 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
     if (!open) return;
     setLocalError(null);
     if (!parentDir) {
-      void documentDir()
+      const resolveDefaultDir = isMobile
+        ? getMobileWorkspacesRoot()
+        : documentDir();
+      void resolveDefaultDir
         .then((dir) => setParentDir(dir))
         .catch(() => {});
     }
-  }, [open, parentDir]);
+  }, [open, parentDir, isMobile]);
 
   if (!open) return null;
 
@@ -132,14 +139,16 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
                 onChange={(e) => setParentDir(e.target.value)}
                 placeholder="e.g. D:\Papers"
               />
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void handleBrowseParent()}
-              >
-                <FolderOpen size={14} />
-                Browse
-              </button>
+              {!isMobile && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void handleBrowseParent()}
+                >
+                  <FolderOpen size={14} />
+                  Browse
+                </button>
+              )}
             </div>
           </div>
 

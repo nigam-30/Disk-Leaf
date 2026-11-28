@@ -66,6 +66,25 @@ export function parseLatexLog(
   const boxWarningRe =
     /^((?:Overfull|Underfull)\s+\\[hv]box\s+.+?)\s+at lines?\s+(\d+)/i;
 
+  const fileStack: string[] = [entryFile];
+  const currentFile = () => fileStack[fileStack.length - 1] || entryFile;
+
+  const updateFileStack = (rawLine: string) => {
+    // Track TeX log open/close file parentheses: (./chapters/sec1.tex ... )
+    const tokenRe = /\(([^\s()]+?\.(?:tex|sty|cls|bib))|\)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(rawLine)) !== null) {
+      if (m[1]) {
+        const norm = normalizeRelFile(m[1], rootPath, entryFile);
+        if (!norm.includes("texmf") && !norm.includes("Program Files")) {
+          fileStack.push(norm);
+        }
+      } else if (m[0] === ")" && fileStack.length > 1) {
+        fileStack.pop();
+      }
+    }
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
@@ -86,13 +105,13 @@ export function parseLatexLog(
           break;
         }
       }
-      pushDiag(entryFile, foundLine, "error", msg);
+      pushDiag(currentFile(), foundLine, "error", msg);
       continue;
     }
 
     const warnMatch = line.match(warningLineRe);
     if (warnMatch) {
-      pushDiag(entryFile, Number(warnMatch[2]), "warning", warnMatch[1]);
+      pushDiag(currentFile(), Number(warnMatch[2]), "warning", warnMatch[1]);
       continue;
     }
 
@@ -119,15 +138,18 @@ export function parseLatexLog(
         }
       }
       if (foundLine !== null) {
-        pushDiag(entryFile, foundLine, "warning", combined);
+        pushDiag(currentFile(), foundLine, "warning", combined);
         continue;
       }
     }
 
     const boxMatch = line.match(boxWarningRe);
     if (boxMatch) {
-      pushDiag(entryFile, Number(boxMatch[2]), "warning", boxMatch[1]);
+      pushDiag(currentFile(), Number(boxMatch[2]), "warning", boxMatch[1]);
+      continue;
     }
+
+    updateFileStack(line);
   }
 
   return diagnostics;

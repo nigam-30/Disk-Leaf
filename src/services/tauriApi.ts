@@ -42,6 +42,30 @@ export interface CompileResult {
   durationMs: number;
 }
 
+export interface PlatformInfo {
+  os: string;
+  arch: string;
+  isMobile: boolean;
+  isAndroid: boolean;
+}
+
+export interface MobileWorkspaceSummary {
+  name: string;
+  rootPath: string;
+}
+
+export async function getPlatformInfo(): Promise<PlatformInfo> {
+  return invoke<PlatformInfo>("get_platform_info");
+}
+
+export async function getMobileWorkspacesRoot(): Promise<string> {
+  return invoke<string>("get_mobile_workspaces_root");
+}
+
+export async function listMobileWorkspaces(): Promise<MobileWorkspaceSummary[]> {
+  return invoke<MobileWorkspaceSummary[]>("list_mobile_workspaces");
+}
+
 export async function detectTexEngines(): Promise<EngineInfo[]> {
   return invoke<EngineInfo[]>("detect_tex_engines");
 }

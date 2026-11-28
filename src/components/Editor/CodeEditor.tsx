@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef } from "react";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { redo, undo } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { Sparkles, X } from "lucide-react";
+import { Redo2, Sparkles, Undo2, X } from "lucide-react";
 import { detectMissingPackages } from "../../services/latexDiagnostics";
 import { useWorkspaceStore } from "../../store/workspaceStore";
+import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { KatexPreview } from "./KatexPreview";
 
+const LATEX_QUICK_SYMBOLS = ["\\", "{", "}", "$", "[", "]", "^", "_", "&", "%"];
+
 export function CodeEditor() {
+  const { isMobileLayout, isTouchDevice } = useResponsiveLayout();
   const {
     tabs,
     activeTabPath,
@@ -250,6 +255,63 @@ export function CodeEditor() {
         <>
           <div className="cm-host" ref={containerRef} />
           <KatexPreview content={activeTab.content} cursorOffset={cursorOffset} />
+          {(isMobileLayout || isTouchDevice) && (
+            <div className="latex-symbol-bar" role="toolbar" aria-label="LaTeX Symbols">
+              <button
+                type="button"
+                className="symbol-btn"
+                title="Undo"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const view = viewRef.current;
+                  if (view) {
+                    undo(view);
+                    view.focus();
+                  }
+                }}
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                type="button"
+                className="symbol-btn"
+                title="Redo"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const view = viewRef.current;
+                  if (view) {
+                    redo(view);
+                    view.focus();
+                  }
+                }}
+              >
+                <Redo2 size={14} />
+              </button>
+              <span className="toolbar-sep" />
+              {LATEX_QUICK_SYMBOLS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  className="symbol-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    const view = viewRef.current;
+                    if (!view) return;
+                    const sel = view.state.selection.main;
+                    const insert = sym === "{" ? "{}" : sym;
+                    const cursor = sym === "{" ? sel.from + 1 : sel.from + insert.length;
+                    view.dispatch({
+                      changes: { from: sel.from, to: sel.to, insert },
+                      selection: { anchor: cursor },
+                    });
+                    view.focus();
+                  }}
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+          )}
         </>
       ) : (
         <div className="empty-pane">

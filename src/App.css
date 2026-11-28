@@ -24,8 +24,11 @@ body,
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   background: #0d1117;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .topbar {
@@ -607,6 +610,8 @@ body,
   overflow: auto;
   padding: 16px;
   background: #1c2128;
+  touch-action: pan-x pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
 }
 
 .pdf-pages {
@@ -1416,4 +1421,181 @@ body,
 .diff-removed {
   background: rgba(248, 81, 73, 0.14);
   color: #ffdcd7;
+}
+
+/* Android / Mobile Responsive Layout & Touch Symbol Bar */
+.latex-symbol-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: #161b22;
+  border-top: 1px solid #30363d;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.symbol-btn {
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #30363d;
+  background: #21262d;
+  color: #e6edf3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.symbol-btn:active {
+  background: #388bfd;
+  border-color: #388bfd;
+}
+
+.workspace-body-mobile {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mobile-pane-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mobile-pane-slot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mobile-pane-hidden {
+  display: none !important;
+}
+
+.mobile-pane-slot > .sidebar-shell {
+  width: 100% !important;
+  flex: 1;
+  min-height: 0;
+}
+
+.mobile-pane-slot > .editor-pane,
+.mobile-pane-slot > .pdf-pane {
+  flex: 1;
+  min-height: 0;
+  border-right: none;
+}
+
+.mobile-pane-slot > .drawer {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.mobile-bottom-nav {
+  height: 54px;
+  min-height: 54px;
+  background: #161b22;
+  border-top: 1px solid #30363d;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.mobile-nav-btn {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mobile-nav-btn-active {
+  color: #56d364;
+  background: rgba(46, 160, 67, 0.1);
+}
+
+.mobile-projects-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-projects-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #c9d1d9;
+}
+
+.mobile-projects-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.mobile-project-card {
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #e6edf3;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.mobile-project-card:hover {
+  border-color: #56d364;
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .btn {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+
+  .welcome-wrap {
+    padding: 12px;
+    align-items: flex-start;
+  }
+
+  .welcome-card {
+    padding: 16px;
+  }
+
+  .tree-row {
+    height: 34px;
+    font-size: 13.5px;
+  }
+
+  .tree-actions {
+    display: flex;
+  }
 }
