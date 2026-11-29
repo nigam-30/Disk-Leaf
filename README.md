@@ -103,7 +103,7 @@ Disk_Leaf/
 - **Rust** (`rustup` stable toolchain)
   - On Windows: Visual Studio Build Tools (C++ workload) **or** `x86_64-pc-windows-gnu` (note: if a 32-bit `C:\MinGW\bin` is on `PATH`, exclude it so `rustc` uses its 64-bit self-contained linker).
 
-### Setup & Commands
+### Setup & Commands (For Developers)
 Run all commands from the repository root (`Disk_Leaf/`):
 
 ```powershell
