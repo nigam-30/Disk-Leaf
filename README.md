@@ -122,5 +122,5 @@ npm run tauri build
 
 Production outputs are generated at:
 - `src-tauri/target/release/diskleaf.exe`
-- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.0_x64-setup.exe`
-- `src-tauri/target/release/bundle/msi/DiskLeaf_0.1.0_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.1_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/DiskLeaf_0.1.1_x64_en-US.msi`
