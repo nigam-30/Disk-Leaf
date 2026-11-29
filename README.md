@@ -2,7 +2,7 @@
   <img src="docs/banners/github-banner-split-showcase.svg" alt="DiskLeaf — Local-First LaTeX Studio" width="100%" />
 </p>
 
-# DiskLeaf
+# DiskLeaf🥬
 
 **First-Local, Server-Independent LaTeX Writer & Compiler**
 
