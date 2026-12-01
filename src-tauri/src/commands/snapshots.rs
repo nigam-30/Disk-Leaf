@@ -1,9 +1,10 @@
-use crate::commands::fs_ops::resolve_safe_path;
+use crate::commands::fs_ops::{resolve_safe_path, AuthorizedWorkspaces};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::State;
 use walkdir::WalkDir;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,12 +37,12 @@ fn snapshots_root(root: &Path) -> PathBuf {
     root.join(".diskleaf").join("snapshots")
 }
 
-fn validate_snapshot_id(snapshot_id: &str) -> Result<&str, String> {
+pub(crate) fn validate_snapshot_id(snapshot_id: &str) -> Result<&str, String> {
     let trimmed = snapshot_id.trim();
     if trimmed.is_empty()
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         return Err(format!("Invalid snapshot id: {snapshot_id}"));
     }
@@ -87,11 +88,37 @@ fn collect_workspace_sources(root: &Path) -> BTreeMap<String, PathBuf> {
     map
 }
 
-#[tauri::command]
-pub fn create_snapshot(root: String, label: Option<String>) -> Result<SnapshotInfo, String> {
-    let root_path = PathBuf::from(&root);
+fn list_snapshots_inner(root_path: &Path) -> Result<Vec<SnapshotInfo>, String> {
+    let snaps_dir = snapshots_root(root_path);
+    if !snaps_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+
+    let mut list = Vec::new();
+    let entries = fs::read_dir(&snaps_dir)
+        .map_err(|e| format!("Failed to read snapshots directory: {e}"))?;
+
+    for entry in entries.filter_map(Result::ok) {
+        let manifest_path = entry.path().join("manifest.json");
+        if manifest_path.is_file() {
+            if let Ok(raw) = fs::read_to_string(&manifest_path) {
+                if let Ok(info) = serde_json::from_str::<SnapshotInfo>(&raw) {
+                    list.push(info);
+                }
+            }
+        }
+    }
+
+    list.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+    Ok(list)
+}
+
+fn create_snapshot_inner(root_path: &Path, label: Option<String>) -> Result<SnapshotInfo, String> {
     if !root_path.is_dir() {
-        return Err(format!("Workspace directory does not exist: {root}"));
+        return Err(format!(
+            "Workspace directory does not exist: {}",
+            root_path.display()
+        ));
     }
 
     let now_ms = SystemTime::now()
@@ -100,12 +127,12 @@ pub fn create_snapshot(root: String, label: Option<String>) -> Result<SnapshotIn
         .unwrap_or(0);
     let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::Relaxed);
     let id = format!("snap-{now_ms}-{seq}");
-    let snap_dir = snapshots_root(&root_path).join(&id);
+    let snap_dir = snapshots_root(root_path).join(&id);
     let files_dir = snap_dir.join("files");
     fs::create_dir_all(&files_dir)
         .map_err(|e| format!("Failed to create snapshot directory: {e}"))?;
 
-    let sources = collect_workspace_sources(&root_path);
+    let sources = collect_workspace_sources(root_path);
     for (rel, abs_path) in &sources {
         let dest = files_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(parent) = dest.parent() {
@@ -133,13 +160,13 @@ pub fn create_snapshot(root: String, label: Option<String>) -> Result<SnapshotIn
 
     // Prune old automatic pre-build snapshots beyond the most recent 25
     const MAX_AUTO_SNAPSHOTS: usize = 25;
-    if let Ok(all) = list_snapshots(root) {
+    if let Ok(all) = list_snapshots_inner(root_path) {
         let auto_snaps: Vec<_> = all
             .into_iter()
             .filter(|s| s.label.starts_with("Before "))
             .collect();
         for old in auto_snaps.into_iter().skip(MAX_AUTO_SNAPSHOTS) {
-            let old_dir = snapshots_root(&root_path).join(&old.id);
+            let old_dir = snapshots_root(root_path).join(&old.id);
             let _ = fs::remove_dir_all(old_dir);
         }
     }
@@ -148,36 +175,32 @@ pub fn create_snapshot(root: String, label: Option<String>) -> Result<SnapshotIn
 }
 
 #[tauri::command]
-pub fn list_snapshots(root: String) -> Result<Vec<SnapshotInfo>, String> {
-    let root_path = PathBuf::from(&root);
-    let snaps_dir = snapshots_root(&root_path);
-    if !snaps_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-
-    let mut list = Vec::new();
-    let entries = fs::read_dir(&snaps_dir)
-        .map_err(|e| format!("Failed to read snapshots directory: {e}"))?;
-
-    for entry in entries.filter_map(Result::ok) {
-        let manifest_path = entry.path().join("manifest.json");
-        if manifest_path.is_file() {
-            if let Ok(raw) = fs::read_to_string(&manifest_path) {
-                if let Ok(info) = serde_json::from_str::<SnapshotInfo>(&raw) {
-                    list.push(info);
-                }
-            }
-        }
-    }
-
-    list.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
-    Ok(list)
+pub fn create_snapshot(
+    root: String,
+    label: Option<String>,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<SnapshotInfo, String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    create_snapshot_inner(&root_path, label)
 }
 
 #[tauri::command]
-pub fn diff_snapshot(root: String, snapshot_id: String) -> Result<Vec<SnapshotFileDiff>, String> {
+pub fn list_snapshots(
+    root: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<Vec<SnapshotInfo>, String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    list_snapshots_inner(&root_path)
+}
+
+#[tauri::command]
+pub fn diff_snapshot(
+    root: String,
+    snapshot_id: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<Vec<SnapshotFileDiff>, String> {
     let valid_id = validate_snapshot_id(&snapshot_id)?;
-    let root_path = PathBuf::from(&root);
+    let root_path = auth_state.verify(Path::new(&root))?;
     let files_dir = snapshots_root(&root_path).join(valid_id).join("files");
     if !files_dir.is_dir() {
         return Err(format!("Snapshot not found: {snapshot_id}"));
@@ -191,13 +214,16 @@ pub fn diff_snapshot(root: String, snapshot_id: String) -> Result<Vec<SnapshotFi
     all_paths.extend(curr_sources.keys().cloned());
 
     let mut diffs = Vec::new();
+    let read_bounded = |p: &Path| -> Option<String> {
+        let meta = fs::metadata(p).ok()?;
+        if meta.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        fs::read_to_string(p).ok()
+    };
     for rel in all_paths {
-        let snap_text = snap_sources
-            .get(&rel)
-            .and_then(|p| fs::read_to_string(p).ok());
-        let curr_text = curr_sources
-            .get(&rel)
-            .and_then(|p| fs::read_to_string(p).ok());
+        let snap_text = snap_sources.get(&rel).and_then(|p| read_bounded(p));
+        let curr_text = curr_sources.get(&rel).and_then(|p| read_bounded(p));
 
         match (snap_text, curr_text) {
             (Some(s), Some(c)) if s != c => {
@@ -232,36 +258,57 @@ pub fn diff_snapshot(root: String, snapshot_id: String) -> Result<Vec<SnapshotFi
 }
 
 #[tauri::command]
-pub fn restore_snapshot(root: String, snapshot_id: String) -> Result<(), String> {
+pub fn restore_snapshot(
+    root: String,
+    snapshot_id: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<(), String> {
     let valid_id = validate_snapshot_id(&snapshot_id)?;
-    let root_path = PathBuf::from(&root);
+    let root_path = auth_state.verify(Path::new(&root))?;
     let files_dir = snapshots_root(&root_path).join(valid_id).join("files");
     if !files_dir.is_dir() {
         return Err(format!("Snapshot not found: {snapshot_id}"));
     }
 
-    // Create safety backup before restoring
-    let _ = create_snapshot(root.clone(), Some(format!("Before restore ({valid_id})")));
+    // Create safety backup before restoring; abort if backup fails
+    create_snapshot_inner(&root_path, Some(format!("Before restore ({valid_id})")))
+        .map_err(|e| format!("Aborting restore because safety backup failed: {e}"))?;
 
     let snap_sources = collect_workspace_sources(&files_dir);
     let curr_sources = collect_workspace_sources(&root_path);
 
-    // Remove source files created after the snapshot was taken
-    for (rel, curr_abs) in curr_sources {
-        if !snap_sources.contains_key(&rel) {
-            let _ = fs::remove_file(curr_abs);
-        }
-    }
-
-    for (rel, snap_abs) in snap_sources {
-        let dest_abs = resolve_safe_path(&root_path, &rel)?;
+    for (rel, snap_abs) in &snap_sources {
+        let dest_abs = resolve_safe_path(&root_path, rel)?;
         if let Some(parent) = dest_abs.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed to create parent dir for {rel}: {e}"))?;
         }
-        fs::copy(&snap_abs, &dest_abs)
+        fs::copy(snap_abs, &dest_abs)
             .map_err(|e| format!("Failed to restore {rel}: {e}"))?;
     }
 
+    // Remove source files created after the snapshot was taken
+    for (rel, curr_abs) in curr_sources {
+        if !snap_sources.contains_key(&rel) {
+            fs::remove_file(&curr_abs)
+                .map_err(|e| format!("Failed to remove post-snapshot file {rel}: {e}"))?;
+        }
+    }
+
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_snapshot_id_allows_only_safe_chars() {
+        assert!(validate_snapshot_id("snap-1700000000-1").is_ok());
+        assert!(validate_snapshot_id("").is_err());
+        assert!(validate_snapshot_id("../evil").is_err());
+        assert!(validate_snapshot_id("a/b").is_err());
+        assert!(validate_snapshot_id(r"a\b").is_err());
+        assert!(validate_snapshot_id("snap;rm").is_err());
+    }
 }

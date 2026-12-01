@@ -6,6 +6,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(watcher::WatcherState::default())
         .manage(commands::compiler::CompilerState::default())
+        .manage(commands::fs_ops::AuthorizedWorkspaces::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())

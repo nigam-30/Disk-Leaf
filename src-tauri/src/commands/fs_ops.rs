@@ -1,12 +1,55 @@
 use crate::watcher::{watch_workspace, WatcherState};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+pub struct AuthorizedWorkspaces {
+    roots: Mutex<HashSet<PathBuf>>,
+}
+
+impl Default for AuthorizedWorkspaces {
+    fn default() -> Self {
+        Self {
+            roots: Mutex::new(HashSet::new()),
+        }
+    }
+}
+
+impl AuthorizedWorkspaces {
+    pub fn authorize(&self, root: &Path) -> Result<PathBuf, String> {
+        let canon = fs::canonicalize(root)
+            .map_err(|e| format!("Failed to canonicalize workspace root: {e}"))?;
+        if canon.parent().is_none() {
+            return Err("Refusing to open filesystem root as a workspace".to_string());
+        }
+        let mut guard = self
+            .roots
+            .lock()
+            .map_err(|e| format!("Workspace auth lock poisoned: {e}"))?;
+        guard.insert(canon.clone());
+        Ok(canon)
+    }
+
+    pub fn verify(&self, root: &Path) -> Result<PathBuf, String> {
+        let canon = fs::canonicalize(root)
+            .map_err(|e| format!("Workspace directory is invalid or inaccessible: {e}"))?;
+        let guard = self
+            .roots
+            .lock()
+            .map_err(|e| format!("Workspace auth lock poisoned: {e}"))?;
+        if !guard.contains(&canon) {
+            return Err("Workspace path is not authorized. Open the workspace first.".to_string());
+        }
+        Ok(canon)
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +173,9 @@ const BUILD_ARTIFACT_EXTENSIONS: &[&str] = &[
 ];
 
 pub fn resolve_safe_path(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
+    if rel_path.contains('\0') {
+        return Err("Null bytes are not allowed in paths".to_string());
+    }
     let normalized = rel_path.replace('\\', "/");
     let rel = Path::new(&normalized);
 
@@ -150,24 +196,28 @@ pub fn resolve_safe_path(root: &Path, rel_path: &str) -> Result<PathBuf, String>
 
     let candidate = root.join(&clean);
 
-    // Verify canonicalized nearest existing ancestor stays inside canonicalized root
-    // to prevent symlink or Windows junction escapes.
-    if let Ok(canon_root) = fs::canonicalize(root) {
-        let mut check = candidate.as_path();
-        loop {
-            if check.exists() {
-                if let Ok(canon_check) = fs::canonicalize(check) {
-                    if !canon_check.starts_with(&canon_root) {
-                        return Err(format!(
-                            "Path escapes workspace boundary via symlink/junction: {rel_path}"
-                        ));
-                    }
-                }
-                break;
+    // Fail-closed: canonicalize root and nearest existing ancestor to prevent
+    // symlink or Windows junction escapes.
+    let canon_root = fs::canonicalize(root)
+        .map_err(|e| format!("Failed to canonicalize workspace root: {e}"))?;
+    let mut check = candidate.as_path();
+    loop {
+        if check.exists() {
+            let canon_check = fs::canonicalize(check)
+                .map_err(|e| format!("Failed to canonicalize path {rel_path}: {e}"))?;
+            if !canon_check.starts_with(&canon_root) {
+                return Err(format!(
+                    "Path escapes workspace boundary via symlink/junction: {rel_path}"
+                ));
             }
-            match check.parent() {
-                Some(p) if p != check => check = p,
-                _ => break,
+            break;
+        }
+        match check.parent() {
+            Some(p) if p != check => check = p,
+            _ => {
+                return Err(format!(
+                    "Cannot verify workspace boundary for path: {rel_path}"
+                ))
             }
         }
     }
@@ -196,9 +246,13 @@ fn build_tree(root: &Path, dir: &Path) -> Result<Vec<WorkspaceEntry>, String> {
             continue;
         }
 
-        let meta = item
-            .metadata()
-            .map_err(|e| format!("Failed to read metadata for {}: {e}", path.display()))?;
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
         let is_dir = meta.is_dir();
         let children = if is_dir {
             Some(build_tree(root, &path)?)
@@ -255,6 +309,7 @@ pub fn open_workspace(
     create_starter_if_empty: Option<bool>,
     app: AppHandle,
     watcher_state: State<WatcherState>,
+    auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<WorkspaceInfo, String> {
     let root = PathBuf::from(&root_path);
     if !root.exists() {
@@ -265,43 +320,52 @@ pub fn open_workspace(
         return Err(format!("Selected path is not a directory: {root_path}"));
     }
 
-    let mut files = build_tree(&root, &root)?;
+    let canon_root = auth_state.authorize(&root)?;
+
+    let mut files = build_tree(&canon_root, &canon_root)?;
     if create_starter_if_empty.unwrap_or(true) && !has_any_tex_file(&files) {
-        let main_tex = root.join("main.tex");
+        let main_tex = canon_root.join("main.tex");
         if !main_tex.exists() {
             fs::write(&main_tex, STARTER_MAIN_TEX)
                 .map_err(|e| format!("Failed to create starter main.tex: {e}"))?;
-            files = build_tree(&root, &root)?;
+            files = build_tree(&canon_root, &canon_root)?;
         }
     }
 
-    let _ = watch_workspace(app, &watcher_state, &root);
+    if let Err(err) = watch_workspace(app, &watcher_state, &canon_root) {
+        eprintln!("Warning: filesystem watcher failed to start: {err}");
+    }
 
-    let name = root
+    let name = canon_root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| root_path.clone());
 
     Ok(WorkspaceInfo {
-        root_path: root.to_string_lossy().into_owned(),
+        root_path: canon_root.to_string_lossy().into_owned(),
         name,
         files,
     })
 }
 
 #[tauri::command]
-pub fn list_workspace_files(root: String) -> Result<Vec<WorkspaceEntry>, String> {
-    let root_path = PathBuf::from(&root);
-    if !root_path.is_dir() {
-        return Err(format!("Workspace directory does not exist: {root}"));
-    }
+pub fn list_workspace_files(
+    root: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<Vec<WorkspaceEntry>, String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
     build_tree(&root_path, &root_path)
 }
 
 #[tauri::command]
-pub fn read_file_text(root: String, rel_path: String) -> Result<String, String> {
-    let path = resolve_safe_path(Path::new(&root), &rel_path)?;
+pub fn read_file_text(
+    root: String,
+    rel_path: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<String, String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let path = resolve_safe_path(&root_path, &rel_path)?;
     let bytes = fs::read(&path)
         .map_err(|e| format!("Failed to read file {rel_path}: {e}"))?;
     let text = match String::from_utf8(bytes) {
@@ -312,8 +376,14 @@ pub fn read_file_text(root: String, rel_path: String) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub fn write_file_text(root: String, rel_path: String, content: String) -> Result<(), String> {
-    let path = resolve_safe_path(Path::new(&root), &rel_path)?;
+pub fn write_file_text(
+    root: String,
+    rel_path: String,
+    content: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let path = resolve_safe_path(&root_path, &rel_path)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create parent directories: {e}"))?;
@@ -322,8 +392,14 @@ pub fn write_file_text(root: String, rel_path: String, content: String) -> Resul
 }
 
 #[tauri::command]
-pub fn create_entry(root: String, rel_path: String, kind: String) -> Result<(), String> {
-    let path = resolve_safe_path(Path::new(&root), &rel_path)?;
+pub fn create_entry(
+    root: String,
+    rel_path: String,
+    kind: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let path = resolve_safe_path(&root_path, &rel_path)?;
     if path.exists() {
         return Err(format!("Entry already exists: {rel_path}"));
     }
@@ -343,10 +419,15 @@ pub fn create_entry(root: String, rel_path: String, kind: String) -> Result<(), 
 }
 
 #[tauri::command]
-pub fn rename_entry(root: String, old_rel_path: String, new_rel_path: String) -> Result<(), String> {
-    let root_path = Path::new(&root);
-    let old_path = resolve_safe_path(root_path, &old_rel_path)?;
-    let new_path = resolve_safe_path(root_path, &new_rel_path)?;
+pub fn rename_entry(
+    root: String,
+    old_rel_path: String,
+    new_rel_path: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let old_path = resolve_safe_path(&root_path, &old_rel_path)?;
+    let new_path = resolve_safe_path(&root_path, &new_rel_path)?;
 
     if !old_path.exists() {
         return Err(format!("Source does not exist: {old_rel_path}"));
@@ -364,8 +445,13 @@ pub fn rename_entry(root: String, old_rel_path: String, new_rel_path: String) ->
 }
 
 #[tauri::command]
-pub fn delete_entry(root: String, rel_path: String) -> Result<(), String> {
-    let path = resolve_safe_path(Path::new(&root), &rel_path)?;
+pub fn delete_entry(
+    root: String,
+    rel_path: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let path = resolve_safe_path(&root_path, &rel_path)?;
     if !path.exists() {
         return Err(format!("Entry does not exist: {rel_path}"));
     }
@@ -382,12 +468,14 @@ pub fn import_external_file(
     root: String,
     src_path: String,
     dest_rel_path: String,
+    auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
     let src = PathBuf::from(&src_path);
     if !src.is_file() {
         return Err(format!("Source file does not exist: {src_path}"));
     }
-    let dest = resolve_safe_path(Path::new(&root), &dest_rel_path)?;
+    let dest = resolve_safe_path(&root_path, &dest_rel_path)?;
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create target directory: {e}"))?;
@@ -398,15 +486,26 @@ pub fn import_external_file(
 }
 
 #[tauri::command]
-pub fn read_pdf_bytes(root: String, pdf_rel_path: String) -> Result<tauri::ipc::Response, String> {
-    let path = resolve_safe_path(Path::new(&root), &pdf_rel_path)?;
+pub fn read_pdf_bytes(
+    root: String,
+    pdf_rel_path: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<tauri::ipc::Response, String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let path = resolve_safe_path(&root_path, &pdf_rel_path)?;
     let bytes = fs::read(&path).map_err(|e| format!("Failed to read PDF {pdf_rel_path}: {e}"))?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
-pub fn export_pdf(root: String, pdf_rel_path: String, dest_path: String) -> Result<(), String> {
-    let src = resolve_safe_path(Path::new(&root), &pdf_rel_path)?;
+pub fn export_pdf(
+    root: String,
+    pdf_rel_path: String,
+    dest_path: String,
+    auth_state: State<AuthorizedWorkspaces>,
+) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let src = resolve_safe_path(&root_path, &pdf_rel_path)?;
     if !src.is_file() {
         return Err(format!("Compiled PDF not found: {pdf_rel_path}"));
     }
@@ -420,11 +519,9 @@ pub fn export_project_zip(
     root: String,
     dest_zip_path: String,
     exclude_build_artifacts: Option<bool>,
+    auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<(), String> {
-    let root_path = PathBuf::from(&root);
-    if !root_path.is_dir() {
-        return Err(format!("Workspace directory does not exist: {root}"));
-    }
+    let root_path = auth_state.verify(Path::new(&root))?;
 
     let exclude_artifacts = exclude_build_artifacts.unwrap_or(true);
     let zip_file = File::create(&dest_zip_path)
@@ -468,16 +565,39 @@ pub fn export_project_zip(
     Ok(())
 }
 
+fn is_sensitive_zip_entry(rel_str: &str) -> bool {
+    rel_str.is_empty()
+        || rel_str.starts_with("__MACOSX/")
+        || rel_str == "__MACOSX"
+        || rel_str.ends_with("/.DS_Store")
+        || rel_str == ".DS_Store"
+        || rel_str == ".git"
+        || rel_str.starts_with(".git/")
+        || rel_str == ".diskleaf"
+        || rel_str.starts_with(".diskleaf/")
+}
+
 #[tauri::command]
 pub fn import_project_zip(
     zip_path: String,
     dest_dir: String,
     strip_single_root: Option<bool>,
+    auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<(), String> {
+    const MAX_ZIP_ENTRIES: usize = 10_000;
+    const MAX_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
+
     let zip_file = File::open(&zip_path)
         .map_err(|e| format!("Failed to open zip archive {zip_path}: {e}"))?;
     let mut archive = ZipArchive::new(zip_file)
         .map_err(|e| format!("Invalid zip archive: {e}"))?;
+
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "ZIP archive has too many entries ({} > {MAX_ZIP_ENTRIES})",
+            archive.len()
+        ));
+    }
 
     let dest_root = PathBuf::from(&dest_dir);
     if !dest_root.exists() {
@@ -487,16 +607,14 @@ pub fn import_project_zip(
     if !dest_root.is_dir() {
         return Err(format!("Destination is not a directory: {dest_dir}"));
     }
+    let canon_dest = auth_state.authorize(&dest_root)?;
 
     let should_strip = strip_single_root.unwrap_or(true);
     let mut common_root: Option<String> = None;
     let mut can_strip = should_strip;
 
     if can_strip {
-        const MAX_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
-    let mut total_extracted: u64 = 0;
-
-    for i in 0..archive.len() {
+        for i in 0..archive.len() {
             let file = archive
                 .by_index(i)
                 .map_err(|e| format!("Failed to read zip entry: {e}"))?;
@@ -504,12 +622,7 @@ pub fn import_project_zip(
                 continue;
             };
             let rel_str = enclosed.to_string_lossy().replace('\\', "/");
-            if rel_str.is_empty()
-                || rel_str.starts_with("__MACOSX/")
-                || rel_str == "__MACOSX"
-                || rel_str.ends_with("/.DS_Store")
-                || rel_str == ".DS_Store"
-            {
+            if is_sensitive_zip_entry(&rel_str) {
                 continue;
             }
             let first_comp = rel_str.split('/').next().unwrap_or("");
@@ -534,8 +647,8 @@ pub fn import_project_zip(
         None
     };
 
-    const MAX_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
     let mut total_extracted: u64 = 0;
+    let mut created_files: Vec<PathBuf> = Vec::new();
 
     for i in 0..archive.len() {
         let mut file = archive
@@ -545,14 +658,6 @@ pub fn import_project_zip(
             continue;
         };
         let mut rel_str = enclosed.to_string_lossy().replace('\\', "/");
-        if rel_str.is_empty()
-            || rel_str.starts_with("__MACOSX/")
-            || rel_str == "__MACOSX"
-            || rel_str.ends_with("/.DS_Store")
-            || rel_str == ".DS_Store"
-        {
-            continue;
-        }
 
         if let Some(prefix) = &strip_prefix {
             if let Some(stripped) = rel_str.strip_prefix(prefix) {
@@ -562,11 +667,11 @@ pub fn import_project_zip(
             }
         }
 
-        if rel_str.is_empty() {
+        if is_sensitive_zip_entry(&rel_str) {
             continue;
         }
 
-        let target_path = resolve_safe_path(&dest_root, &rel_str)?;
+        let target_path = resolve_safe_path(&canon_dest, &rel_str)?;
         if file.is_dir() {
             fs::create_dir_all(&target_path)
                 .map_err(|e| format!("Failed to create directory {rel_str}: {e}"))?;
@@ -577,15 +682,65 @@ pub fn import_project_zip(
             }
             let mut out = File::create(&target_path)
                 .map_err(|e| format!("Failed to create file {rel_str}: {e}"))?;
+            created_files.push(target_path.clone());
             let mut limited = (&mut file).take(MAX_ZIP_EXTRACT_BYTES.saturating_sub(total_extracted) + 1);
             let written = std::io::copy(&mut limited, &mut out)
                 .map_err(|e| format!("Failed to extract file {rel_str}: {e}"))?;
             total_extracted = total_extracted.saturating_add(written);
             if total_extracted > MAX_ZIP_EXTRACT_BYTES {
+                drop(out);
+                for f in &created_files {
+                    let _ = fs::remove_file(f);
+                }
                 return Err("ZIP extraction aborted: archive exceeds 512 MB uncompressed limit".to_string());
             }
         }
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_safe_path_rejects_traversal_and_null_bytes() {
+        let dir = std::env::temp_dir().join("diskleaf_test_safe_path");
+        let _ = fs::create_dir_all(&dir);
+        assert!(resolve_safe_path(&dir, "../outside.tex").is_err());
+        assert!(resolve_safe_path(&dir, "a/../../outside.tex").is_err());
+        assert!(resolve_safe_path(&dir, "main\0.tex").is_err());
+        #[cfg(windows)]
+        assert!(resolve_safe_path(&dir, r"C:\Windows\System32\cmd.exe").is_err());
+        #[cfg(not(windows))]
+        assert!(resolve_safe_path(&dir, "/etc/passwd").is_err());
+        assert!(resolve_safe_path(&dir, "chapters/intro.tex").is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_safe_path_fails_closed_on_missing_root() {
+        let missing = PathBuf::from("nonexistent_diskleaf_root_12345");
+        assert!(resolve_safe_path(&missing, "main.tex").is_err());
+    }
+
+    #[test]
+    fn authorized_workspaces_enforces_registration() {
+        let dir = std::env::temp_dir().join("diskleaf_test_auth");
+        let _ = fs::create_dir_all(&dir);
+        let auth = AuthorizedWorkspaces::default();
+        assert!(auth.verify(&dir).is_err());
+        assert!(auth.authorize(&dir).is_ok());
+        assert!(auth.verify(&dir).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sensitive_zip_entries_are_filtered() {
+        assert!(is_sensitive_zip_entry(".git/hooks/post-checkout"));
+        assert!(is_sensitive_zip_entry(".diskleaf/snapshots/x"));
+        assert!(is_sensitive_zip_entry("__MACOSX/._main.tex"));
+        assert!(!is_sensitive_zip_entry("chapters/main.tex"));
+    }
 }

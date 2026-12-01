@@ -35,13 +35,10 @@ pub fn watch_workspace(
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
         if let Ok(event) = res {
             let only_ignored = event.paths.iter().all(|p| {
-                let s = p.to_string_lossy();
-                s.contains("\\.git\\")
-                    || s.contains("/.git/")
-                    || s.contains("\\.build\\")
-                    || s.contains("/.build/")
-                    || s.contains("\\.diskleaf\\")
-                    || s.contains("/.diskleaf/")
+                p.components().any(|c| {
+                    let s = c.as_os_str().to_string_lossy();
+                    s == ".git" || s == ".build" || s == ".diskleaf"
+                })
             });
             if !only_ignored {
                 if let Ok(mut last) = last_emit.lock() {

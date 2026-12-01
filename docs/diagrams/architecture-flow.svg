@@ -1,124 +1,114 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 680" width="1100" height="680" font-family="Segoe UI, Inter, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    <marker id="arr3-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#466E6E"/>
     </marker>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
-    </marker>
-    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
-    </marker>
-    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+    <marker id="arr3-cedar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#9E6B4B"/>
     </marker>
   </defs>
 
-  <rect width="1100" height="680" fill="#f8fafc" rx="12"/>
-  <text x="550" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">DiskLeaf — Architecture Flow Diagram</text>
-  <text x="550" y="60" text-anchor="middle" font-size="13" fill="#64748b">Local-First LaTeX Compiler, High-DPI PDF Preview &amp; STEM Equation Studio</text>
+  <rect width="1100" height="680" fill="#F1F3F2" rx="14" stroke="#CFD6D6" stroke-width="1.5"/>
+  <text x="550" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#21272B">DiskLeaf v0.1.2 — Architecture Flow</text>
+  <text x="550" y="60" text-anchor="middle" font-size="13" fill="#5D686E">Local-First LaTeX Studio · Sandboxed IPC · Isolated .build/ Pipeline</text>
 
-  <!-- Frontend Zone -->
-  <rect x="30" y="85" width="660" height="250" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
-  <text x="50" y="112" font-size="15" font-weight="700" fill="#1e40af">Frontend UI (React + TypeScript + Vite)</text>
+  <!-- Frontend Zone (River Stone) -->
+  <rect x="30" y="85" width="660" height="250" rx="12" fill="#E6EAEB" stroke="#A6B4BA" stroke-width="1.8"/>
+  <text x="50" y="112" font-size="15" font-weight="700" fill="#2E3B42">Frontend UI (React + TypeScript + Strict CSP)</text>
 
-  <rect x="50" y="130" width="190" height="90" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="145" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">CodeMirror 6 Editor</text>
-  <text x="145" y="176" text-anchor="middle" font-size="11" fill="#475569">LaTeX Syntax &amp; Snippets</text>
-  <text x="145" y="193" text-anchor="middle" font-size="11" fill="#475569">Math / Physics / Chem Palette</text>
-  <text x="145" y="210" text-anchor="middle" font-size="11" fill="#2563eb">Smart Preamble &amp; Preflight</text>
+  <rect x="50" y="130" width="190" height="90" rx="8" fill="#FAFBFB" stroke="#7D8F97" stroke-width="1.5"/>
+  <text x="145" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">CodeMirror 6 Editor</text>
+  <text x="145" y="176" text-anchor="middle" font-size="11" fill="#556066">LaTeX Syntax &amp; Snippets</text>
+  <text x="145" y="193" text-anchor="middle" font-size="11" fill="#556066">8-Tab LRU State Cache</text>
+  <text x="145" y="210" text-anchor="middle" font-size="11" fill="#466E6E">Smart Preamble &amp; Preflight</text>
 
-  <rect x="265" y="130" width="190" height="90" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="360" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Instant STEM Preview</text>
-  <text x="360" y="176" text-anchor="middle" font-size="11" fill="#475569">KaTeX (&lt;10ms render)</text>
-  <text x="360" y="193" text-anchor="middle" font-size="11" fill="#475569">mhchem (\ce{H2O})</text>
-  <text x="360" y="210" text-anchor="middle" font-size="11" fill="#475569">Physics Macros (\bra, \dv)</text>
+  <rect x="265" y="130" width="190" height="90" rx="8" fill="#FAFBFB" stroke="#7D8F97" stroke-width="1.5"/>
+  <text x="360" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Instant STEM Preview</text>
+  <text x="360" y="176" text-anchor="middle" font-size="11" fill="#556066">KaTeX (trust: false)</text>
+  <text x="360" y="193" text-anchor="middle" font-size="11" fill="#556066">mhchem (\ce{H2O})</text>
+  <text x="360" y="210" text-anchor="middle" font-size="11" fill="#556066">Physics Macros (\bra, \dv)</text>
 
-  <rect x="480" y="130" width="190" height="90" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="575" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">High-DPI PDF.js Viewer</text>
-  <text x="575" y="176" text-anchor="middle" font-size="11" fill="#475569">2.5x Oversampled Canvas</text>
-  <text x="575" y="193" text-anchor="middle" font-size="11" fill="#475569">SyncTeX Click-to-Jump</text>
-  <text x="575" y="210" text-anchor="middle" font-size="11" fill="#475569">Error &amp; Log Diagnostics</text>
+  <rect x="480" y="130" width="190" height="90" rx="8" fill="#FAFBFB" stroke="#7D8F97" stroke-width="1.5"/>
+  <text x="575" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Vector &amp; Canvas PDF</text>
+  <text x="575" y="176" text-anchor="middle" font-size="11" fill="#556066">Native Blob + PDF.js Eviction</text>
+  <text x="575" y="193" text-anchor="middle" font-size="11" fill="#556066">SyncTeX Click-to-Jump</text>
+  <text x="575" y="210" text-anchor="middle" font-size="11" fill="#556066">Error &amp; Log Diagnostics</text>
 
-  <rect x="50" y="240" width="620" height="75" rx="8" fill="#dbeafe" stroke="#60a5fa" stroke-width="1.5"/>
-  <text x="360" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a8a">Tauri IPC Bridge (invoke / emit events)</text>
-  <text x="360" y="285" text-anchor="middle" font-size="11" fill="#1e40af">open_workspace  |  compile_project  |  import_project_zip  |  export_pdf / zip</text>
-  <text x="360" y="302" text-anchor="middle" font-size="11" fill="#1e40af">Streams: compile:stdout, fs:changed  ·  SyncTeX forward / inverse</text>
+  <rect x="50" y="240" width="620" height="75" rx="8" fill="#D8E0E2" stroke="#8CA0A6" stroke-width="1.5"/>
+  <text x="360" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#263339">Tauri v2 IPC Bridge (AuthorizedWorkspaces Guard)</text>
+  <text x="360" y="285" text-anchor="middle" font-size="11" fill="#3D4E56">open_workspace  |  compile_project  |  import_project_zip  |  export_pdf / zip</text>
+  <text x="360" y="302" text-anchor="middle" font-size="11" fill="#3D4E56">Events: compile:stdout (throttled), fs:changed  ·  SyncTeX forward / inverse</text>
 
-  <!-- Arrows inside Frontend -->
-  <line x1="240" y1="175" x2="263" y2="175" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
-  <line x1="360" y1="220" x2="360" y2="238" stroke="#475569" stroke-width="1.5"/>
-  <line x1="145" y1="220" x2="145" y2="238" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
-  <line x1="575" y1="238" x2="575" y2="222" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <line x1="240" y1="175" x2="263" y2="175" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
+  <line x1="360" y1="220" x2="360" y2="238" stroke="#5D686E" stroke-width="1.5"/>
+  <line x1="145" y1="220" x2="145" y2="238" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
+  <line x1="575" y1="238" x2="575" y2="222" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
 
-  <!-- Rust Backend Zone -->
-  <rect x="30" y="370" width="660" height="280" rx="12" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
-  <text x="50" y="398" font-size="15" font-weight="700" fill="#065f46">Native Backend (Tauri v2 / Rust)</text>
+  <!-- Rust Backend Zone (Muted Eucalyptus) -->
+  <rect x="30" y="370" width="660" height="280" rx="12" fill="#E1EAE9" stroke="#8DA8A7" stroke-width="1.8"/>
+  <text x="252" y="396" text-anchor="middle" font-size="14.5" font-weight="700" fill="#274242">Rust Backend (Tauri v2)</text>
 
-  <rect x="50" y="418" width="190" height="100" rx="8" fill="#ffffff" stroke="#10b981" stroke-width="1.5"/>
-  <text x="145" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Disk &amp; File Watcher</text>
-  <text x="145" y="464" text-anchor="middle" font-size="11" fill="#475569">Folder / .tex / Drop Open</text>
-  <text x="145" y="481" text-anchor="middle" font-size="11" fill="#475569">Lossy UTF-8 + BOM Strip</text>
-  <text x="145" y="498" text-anchor="middle" font-size="11" fill="#475569">notify Crate Watcher</text>
+  <rect x="50" y="418" width="190" height="100" rx="8" fill="#FAFBFB" stroke="#688B8A" stroke-width="1.5"/>
+  <text x="145" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Safe FS &amp; Watcher</text>
+  <text x="145" y="464" text-anchor="middle" font-size="11" fill="#556066">Fail-Closed Canonicalize</text>
+  <text x="145" y="481" text-anchor="middle" font-size="11" fill="#556066">Symlink / Junction Guard</text>
+  <text x="145" y="498" text-anchor="middle" font-size="11" fill="#556066">notify Component Filter</text>
 
-  <rect x="265" y="418" width="190" height="100" rx="8" fill="#ffffff" stroke="#10b981" stroke-width="1.5"/>
-  <text x="360" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Compiler &amp; SyncTeX</text>
-  <text x="360" y="464" text-anchor="middle" font-size="11" fill="#475569">Spawns TeX in Entry Dir</text>
-  <text x="360" y="481" text-anchor="middle" font-size="11" fill="#475569">Isolates Outputs to .build/</text>
-  <text x="360" y="498" text-anchor="middle" font-size="11" fill="#475569">synctex view / edit Bridge</text>
+  <rect x="265" y="418" width="190" height="100" rx="8" fill="#FAFBFB" stroke="#688B8A" stroke-width="1.5"/>
+  <text x="360" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Compiler &amp; SyncTeX</text>
+  <text x="360" y="464" text-anchor="middle" font-size="11" fill="#556066">-no-shell-escape &amp; 120s Cap</text>
+  <text x="360" y="481" text-anchor="middle" font-size="11" fill="#556066">2 MB Log Cap + Lossy UTF-8</text>
+  <text x="360" y="498" text-anchor="middle" font-size="11" fill="#556066">On-Demand Tectonic Setup</text>
 
-  <rect x="480" y="418" width="190" height="100" rx="8" fill="#ffffff" stroke="#10b981" stroke-width="1.5"/>
-  <text x="575" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Snapshots &amp; Archives</text>
-  <text x="575" y="464" text-anchor="middle" font-size="11" fill="#475569">Pre-Build Snapshots</text>
-  <text x="575" y="481" text-anchor="middle" font-size="11" fill="#475569">Diff &amp; 1-Click Restore</text>
-  <text x="575" y="498" text-anchor="middle" font-size="11" fill="#475569">zip Crate Import / Export</text>
+  <rect x="480" y="418" width="190" height="100" rx="8" fill="#FAFBFB" stroke="#688B8A" stroke-width="1.5"/>
+  <text x="575" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Snapshots &amp; Archives</text>
+  <text x="575" y="464" text-anchor="middle" font-size="11" fill="#556066">Verified Pre-Restore Backup</text>
+  <text x="575" y="481" text-anchor="middle" font-size="11" fill="#556066">ZIP Entry &amp; Size Limits</text>
+  <text x="575" y="498" text-anchor="middle" font-size="11" fill="#556066">Excludes .git / .diskleaf</text>
 
-  <!-- Local Disk & Compilers -->
-  <rect x="50" y="542" width="295" height="88" rx="8" fill="#d1fae5" stroke="#34d399" stroke-width="1.5"/>
-  <text x="197" y="568" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">User's Chosen Disk Folder</text>
-  <text x="197" y="588" text-anchor="middle" font-size="11" fill="#065f46">Clean Root: main.tex, refs.bib, figures/</text>
-  <text x="197" y="606" text-anchor="middle" font-size="11" fill="#065f46">Hidden Cache: .build/*.pdf, .diskleaf/snapshots</text>
+  <rect x="50" y="542" width="295" height="88" rx="8" fill="#D2DFDE" stroke="#759998" stroke-width="1.5"/>
+  <text x="197" y="568" text-anchor="middle" font-size="13" font-weight="700" fill="#223A3A">Authorized Disk Workspace</text>
+  <text x="197" y="588" text-anchor="middle" font-size="11" fill="#355252">Clean Root: main.tex, refs.bib, figures/</text>
+  <text x="197" y="606" text-anchor="middle" font-size="11" fill="#355252">Hidden Cache: .build/*.pdf, .diskleaf/snapshots</text>
 
-  <rect x="375" y="542" width="295" height="88" rx="8" fill="#d1fae5" stroke="#34d399" stroke-width="1.5"/>
-  <text x="522" y="568" text-anchor="middle" font-size="13" font-weight="700" fill="#064e3b">Local TeX Engines (Offline)</text>
-  <text x="522" y="588" text-anchor="middle" font-size="11" fill="#065f46">MiKTeX / TeX Live (pdflatex, xelatex, lualatex)</text>
-  <text x="522" y="606" text-anchor="middle" font-size="11" fill="#065f46">Tectonic (Zero-Config Auto-Install)</text>
+  <rect x="375" y="542" width="295" height="88" rx="8" fill="#D2DFDE" stroke="#759998" stroke-width="1.5"/>
+  <text x="522" y="568" text-anchor="middle" font-size="13" font-weight="700" fill="#223A3A">Local TeX Engines (Offline)</text>
+  <text x="522" y="588" text-anchor="middle" font-size="11" fill="#355252">Tectonic (Installer + Auto-CTAN)</text>
+  <text x="522" y="606" text-anchor="middle" font-size="11" fill="#355252">MiKTeX / TeX Live (pdflatex, xelatex, lualatex)</text>
 
-  <!-- Arrows Frontend <-> Backend -->
-  <line x1="145" y1="315" x2="145" y2="415" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
-  <line x1="360" y1="315" x2="360" y2="415" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
-  <line x1="575" y1="315" x2="575" y2="415" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
-  <line x1="145" y1="518" x2="145" y2="540" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
-  <line x1="390" y1="518" x2="450" y2="540" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <line x1="145" y1="315" x2="145" y2="415" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
+  <line x1="360" y1="315" x2="360" y2="415" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
+  <line x1="575" y1="315" x2="575" y2="415" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
+  <line x1="145" y1="518" x2="145" y2="540" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
+  <line x1="390" y1="518" x2="450" y2="540" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
 
-  <!-- Import / Export & Lifecycle Zone -->
-  <rect x="720" y="85" width="350" height="565" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="2"/>
-  <text x="895" y="114" text-anchor="middle" font-size="15" font-weight="700" fill="#92400e">Import, Build &amp; Export Pipeline</text>
-  <text x="895" y="134" text-anchor="middle" font-size="11" fill="#b45309">100% Offline · Zero Clutter in Project Root</text>
+  <!-- Pipeline Zone (Warm Cedar) -->
+  <rect x="720" y="85" width="350" height="565" rx="12" fill="#EFE8E2" stroke="#C0A28D" stroke-width="1.8"/>
+  <text x="895" y="114" text-anchor="middle" font-size="15" font-weight="700" fill="#63422D">Import, Build &amp; Export Pipeline</text>
+  <text x="895" y="134" text-anchor="middle" font-size="11" fill="#845A3E">100% Offline · Zero Clutter in Project Root</text>
 
-  <rect x="750" y="160" width="290" height="125" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5"/>
-  <text x="895" y="186" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Flexible Project Entry</text>
-  <text x="895" y="208" text-anchor="middle" font-size="11" fill="#475569">• Create New Project Folder (+ Template)</text>
-  <text x="895" y="226" text-anchor="middle" font-size="11" fill="#475569">• Open Existing Folder or .tex File</text>
-  <text x="895" y="244" text-anchor="middle" font-size="11" fill="#475569">• Import ZIP (Overleaf / GitHub strip)</text>
-  <text x="895" y="264" text-anchor="middle" font-size="11" fill="#b45309">Drag-and-Drop .tex, .zip, or Images</text>
+  <rect x="750" y="160" width="290" height="125" rx="8" fill="#FAFBFB" stroke="#AD886E" stroke-width="1.5"/>
+  <text x="895" y="186" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Flexible Project Entry</text>
+  <text x="895" y="208" text-anchor="middle" font-size="11" fill="#556066">• Create New Project Folder (+ Template)</text>
+  <text x="895" y="226" text-anchor="middle" font-size="11" fill="#556066">• Open Existing Folder or .tex File</text>
+  <text x="895" y="244" text-anchor="middle" font-size="11" fill="#556066">• Import ZIP (Overleaf / GitHub strip)</text>
+  <text x="895" y="264" text-anchor="middle" font-size="11" fill="#845A3E">Drag-and-Drop .tex, .zip, or Images</text>
 
-  <rect x="750" y="315" width="290" height="125" rx="8" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5"/>
-  <text x="895" y="341" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Clean Build Isolation (.build/)</text>
-  <text x="895" y="363" text-anchor="middle" font-size="11" fill="#475569">• .aux, .log, .synctex.gz &amp; .pdf in .build/</text>
-  <text x="895" y="381" text-anchor="middle" font-size="11" fill="#475569">• No auto-created PDF in root folder</text>
-  <text x="895" y="399" text-anchor="middle" font-size="11" fill="#475569">• Preview reads directly from .build/</text>
-  <text x="895" y="419" text-anchor="middle" font-size="11" fill="#b45309">Auto-snapshot before each compile</text>
+  <rect x="750" y="315" width="290" height="125" rx="8" fill="#FAFBFB" stroke="#AD886E" stroke-width="1.5"/>
+  <text x="895" y="341" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Clean Build Isolation (.build/)</text>
+  <text x="895" y="363" text-anchor="middle" font-size="11" fill="#556066">• .aux, .log, .synctex.gz &amp; .pdf in .build/</text>
+  <text x="895" y="381" text-anchor="middle" font-size="11" fill="#556066">• No auto-created PDF in root folder</text>
+  <text x="895" y="399" text-anchor="middle" font-size="11" fill="#556066">• Preview reads directly from .build/</text>
+  <text x="895" y="419" text-anchor="middle" font-size="11" fill="#845A3E">Auto-snapshot before each compile</text>
 
-  <rect x="750" y="470" width="290" height="140" rx="8" fill="#fef3c7" stroke="#fbbf24" stroke-width="1.5"/>
-  <text x="895" y="498" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">On-Demand User Exports</text>
-  <text x="895" y="522" text-anchor="middle" font-size="11" fill="#92400e">• Export PDF → Save to chosen path</text>
-  <text x="895" y="542" text-anchor="middle" font-size="11" fill="#92400e">• Export ZIP → Clean source archive</text>
-  <text x="895" y="562" text-anchor="middle" font-size="11" fill="#92400e">  (excludes .build/, .diskleaf/, .git/)</text>
-  <text x="895" y="584" text-anchor="middle" font-size="11" fill="#92400e">• Portable across drives &amp; Git repos</text>
+  <rect x="750" y="470" width="290" height="140" rx="8" fill="#E5D7CB" stroke="#AD886E" stroke-width="1.5"/>
+  <text x="895" y="498" text-anchor="middle" font-size="13" font-weight="700" fill="#523624">On-Demand User Exports</text>
+  <text x="895" y="522" text-anchor="middle" font-size="11" fill="#63422D">• Export PDF → Save to chosen path</text>
+  <text x="895" y="542" text-anchor="middle" font-size="11" fill="#63422D">• Export ZIP → Clean source archive</text>
+  <text x="895" y="562" text-anchor="middle" font-size="11" fill="#63422D">  (excludes .build/, .diskleaf/, .git/)</text>
+  <text x="895" y="584" text-anchor="middle" font-size="11" fill="#63422D">• Portable across drives &amp; Git repos</text>
 
-  <!-- Pipeline Arrows -->
-  <line x1="670" y1="278" x2="748" y2="225" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
-  <line x1="670" y1="468" x2="748" y2="385" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
-  <line x1="895" y1="440" x2="895" y2="468" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+  <line x1="670" y1="278" x2="748" y2="225" stroke="#9E6B4B" stroke-width="2" marker-end="url(#arr3-cedar)"/>
+  <line x1="670" y1="468" x2="748" y2="385" stroke="#9E6B4B" stroke-width="2" marker-end="url(#arr3-cedar)"/>
+  <line x1="895" y1="440" x2="895" y2="468" stroke="#9E6B4B" stroke-width="2" marker-end="url(#arr3-cedar)"/>
 </svg>

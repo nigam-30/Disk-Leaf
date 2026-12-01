@@ -1,6 +1,6 @@
 [package]
 name = "diskleaf"
-version = "0.1.1"
+version = "0.1.2"
 description = "DiskLeaf - Local-First, Server-Independent LaTeX Writer & Compiler"
 authors = ["DiskLeaf"]
 edition = "2024"

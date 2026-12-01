@@ -47,13 +47,18 @@ export function CodeEditor() {
 
   activePathRef.current = activeTabPath;
 
-  // Prune cached EditorStates for closed tabs
+  // Prune cached EditorStates for closed tabs and cap cache size to save RAM
   useEffect(() => {
     const openPaths = new Set(tabs.map((t) => t.relPath));
     for (const key of stateCacheRef.current.keys()) {
       if (!openPaths.has(key)) {
         stateCacheRef.current.delete(key);
       }
+    }
+    while (stateCacheRef.current.size > 8) {
+      const oldestKey = stateCacheRef.current.keys().next().value;
+      if (oldestKey === undefined) break;
+      stateCacheRef.current.delete(oldestKey);
     }
   }, [tabs]);
 

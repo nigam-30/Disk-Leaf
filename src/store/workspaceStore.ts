@@ -92,13 +92,13 @@ function flattenAllFiles(entries: WorkspaceEntry[]): string[] {
   return result;
 }
 
-function flattenEditableFiles(entries: WorkspaceEntry[]): string[] {
-  const result: string[] = [];
+function flattenEditableFiles(entries: WorkspaceEntry[]): Array<{ relPath: string; size: number }> {
+  const result: Array<{ relPath: string; size: number }> = [];
   for (const entry of entries) {
     if (entry.isDir && entry.children) {
       result.push(...flattenEditableFiles(entry.children));
     } else if (!entry.isDir && isTextEditableFile(entry.relPath)) {
-      result.push(entry.relPath);
+      result.push({ relPath: entry.relPath, size: entry.size });
     }
   }
   return result;
@@ -222,7 +222,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   engines: [],
   enginesLoading: false,
-  selectedEngine: "pdflatex",
+  selectedEngine: "tectonic",
 
   rootPath: null,
   workspaceName: null,
@@ -612,11 +612,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!rootPath) return;
     const tab = tabs.find((t) => t.relPath === relPath);
     if (!tab) return;
-    await writeFileText(rootPath, relPath, tab.content);
+    const writtenContent = tab.content;
+    await writeFileText(rootPath, relPath, writtenContent);
     set((state) => ({
       tabs: state.tabs.map((t) =>
         t.relPath === relPath
-          ? { ...t, savedContent: t.content, dirty: false }
+          ? {
+              ...t,
+              savedContent: writtenContent,
+              dirty: t.content !== writtenContent,
+            }
           : t
       ),
     }));
@@ -626,18 +631,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { rootPath, tabs } = get();
     if (!rootPath) return;
     const dirtyTabs = tabs.filter((t) => t.dirty);
+    if (dirtyTabs.length === 0) return;
+
+    const writtenByPath = new Map<string, string>();
     for (const tab of dirtyTabs) {
-      await writeFileText(rootPath, tab.relPath, tab.content);
+      const writtenContent = tab.content;
+      await writeFileText(rootPath, tab.relPath, writtenContent);
+      writtenByPath.set(tab.relPath, writtenContent);
     }
-    if (dirtyTabs.length > 0) {
-      set((state) => ({
-        tabs: state.tabs.map((t) => ({
+
+    set((state) => ({
+      tabs: state.tabs.map((t) => {
+        const writtenContent = writtenByPath.get(t.relPath);
+        if (writtenContent === undefined) return t;
+        return {
           ...t,
-          savedContent: t.content,
-          dirty: false,
-        })),
-      }));
-    }
+          savedContent: writtenContent,
+          dirty: t.content !== writtenContent,
+        };
+      }),
+    }));
   },
 
   createItem: async (relPath, kind) => {
@@ -747,7 +760,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   appendStdoutLine: (line) => {
     set((state) => ({
-      stdoutLines: [...state.stdoutLines.slice(-500), line],
+      stdoutLines:
+        state.stdoutLines.length >= 250
+          ? [...state.stdoutLines.slice(-249), line]
+          : [...state.stdoutLines, line],
     }));
   },
 
@@ -1043,12 +1059,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { rootPath, files, tabs, rawLog, entryFile } = get();
     if (!rootPath) return;
     const allPaths = flattenAllFiles(files);
-    const editablePaths = flattenEditableFiles(files);
+    const editablePaths = flattenEditableFiles(files).filter(
+      (f) =>
+        (f.relPath.toLowerCase().endsWith(".tex") ||
+          f.relPath.toLowerCase().endsWith(".bib")) &&
+        f.size <= 512 * 1024
+    );
     const textFiles: Record<string, string> = {};
     const openTabMap = new Map(tabs.map((t) => [t.relPath, t.content]));
     const diskPaths: string[] = [];
 
-    for (const relPath of editablePaths) {
+    for (const { relPath } of editablePaths) {
       const openContent = openTabMap.get(relPath);
       if (openContent !== undefined) {
         textFiles[relPath] = openContent;

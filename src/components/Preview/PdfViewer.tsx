@@ -68,10 +68,10 @@ export function PdfViewer() {
     async function renderPdf() {
       const host = pagesHostRef.current;
       if (!host) return;
-      host.innerHTML = "";
       setRenderError(null);
 
       if (!pdfBytes || pdfBytes.byteLength === 0) {
+        host.innerHTML = "";
         setNumPages(0);
         setCurrentPage(1);
         return;
@@ -105,14 +105,34 @@ export function PdfViewer() {
           }
         }
 
+        host.innerHTML = "";
+
         const defaultVp = firstPage.getViewport({ scale: scale * dpr });
         const defaultW = Math.round(defaultVp.width / dpr);
         const defaultH = Math.round(defaultVp.height / dpr);
 
-        const renderedPages = new Set<number>();
+        const renderedPages = new Map<number, HTMLDivElement>();
+        const evictFarPages = (centerPage: number) => {
+          if (renderedPages.size <= 10) return;
+          const sorted = [...renderedPages.entries()].sort(
+            (a, b) => Math.abs(b[0] - centerPage) - Math.abs(a[0] - centerPage)
+          );
+          while (renderedPages.size > 8 && sorted.length > 0) {
+            const [farPage, farWrapper] = sorted.shift()!;
+            if (Math.abs(farPage - centerPage) <= 3) break;
+            const canvas = farWrapper.querySelector<HTMLCanvasElement>("canvas.pdf-page-canvas");
+            if (canvas) {
+              canvas.width = 0;
+              canvas.height = 0;
+              canvas.remove();
+            }
+            renderedPages.delete(farPage);
+          }
+        };
+
         const renderPage = async (pageNum: number, wrapper: HTMLDivElement) => {
           if (cancelled || renderedPages.has(pageNum)) return;
-          renderedPages.add(pageNum);
+          renderedPages.set(pageNum, wrapper);
           try {
             const page = await pdfDoc.getPage(pageNum);
             if (cancelled) return;
@@ -134,6 +154,10 @@ export function PdfViewer() {
             await page.render({ canvasContext: ctx, canvas, viewport }).promise;
             if (!cancelled) {
               wrapper.appendChild(canvas);
+              evictFarPages(pageNum);
+            } else {
+              canvas.width = 0;
+              canvas.height = 0;
             }
           } catch {
             renderedPages.delete(pageNum);

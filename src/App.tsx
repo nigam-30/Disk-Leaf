@@ -5,7 +5,6 @@ import {
   Archive,
   ArrowLeft,
   BookOpen,
-  Download,
   FileCode2,
   FileDown,
   FileEdit,
@@ -16,7 +15,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Play,
-  RefreshCw,
   Square,
 } from "lucide-react";
 import { SidebarPanel } from "./components/Sidebar/SidebarPanel";
@@ -45,8 +43,6 @@ function App() {
   const { isMobileLayout, isAndroid } = useResponsiveLayout();
 
   const {
-    engines,
-    enginesLoading,
     selectedEngine,
     rootPath,
     workspaceName,
@@ -61,7 +57,6 @@ function App() {
     statusMessage,
     errorMessage,
     initPlatform,
-    scanEngines,
     setSelectedEngine,
     openFolderPicker,
     openFolderPath,
@@ -76,18 +71,13 @@ function App() {
     refreshFileTree,
     importFile,
     clearMessages,
-    installingTectonic,
-    installZeroConfigTectonic,
-    installingLatexLibs,
-    installOverleafLatexLibraries,
   } = useWorkspaceStore();
 
   const prevCompilingRef = useRef(false);
 
   useEffect(() => {
     void initPlatform();
-    void scanEngines();
-  }, [initPlatform, scanEngines]);
+  }, [initPlatform]);
 
   // Auto-switch mobile pane when opening a file, inserting a snippet, jumping to error, or finishing a build
   useEffect(() => {
@@ -204,11 +194,12 @@ function App() {
     };
   }, [appendStdoutLine, refreshFileTree, importFile]);
 
-  const compilerEngines = engines.filter((e) => e.category === "engine");
-  const hasAnyCompiler = compilerEngines.some((e) => e.available);
-  const tectonicAvailable = engines.some(
-    (e) => e.id === "tectonic" && e.available
-  );
+  const compilerEngines = [
+    { id: "tectonic", name: "Tectonic" },
+    { id: "pdflatex", name: "pdfLaTeX" },
+    { id: "xelatex", name: "XeLaTeX" },
+    { id: "lualatex", name: "LuaLaTeX" },
+  ];
   const errorCount = diagnostics.filter((d) => d.severity === "error").length;
 
   return (
@@ -303,9 +294,8 @@ function App() {
               aria-label="TeX Engine"
             >
               {compilerEngines.map((eng) => (
-                <option key={eng.id} value={eng.id} disabled={!eng.available}>
+                <option key={eng.id} value={eng.id}>
                   {eng.name}
-                  {eng.available ? "" : " (not installed)"}
                 </option>
               ))}
             </select>
@@ -313,19 +303,6 @@ function App() {
 
           {rootPath && (
             <>
-              {!isAndroid && !hasAnyCompiler && !tectonicAvailable && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={installingTectonic}
-                  onClick={() => void installZeroConfigTectonic()}
-                  title="Install zero-config Tectonic LaTeX engine"
-                >
-                  <Download size={14} />
-                  {installingTectonic ? "Installing..." : "Install Tectonic"}
-                </button>
-              )}
-
               {compiling ? (
                 <button
                   type="button"
@@ -339,7 +316,6 @@ function App() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={!hasAnyCompiler}
                   onClick={() => void compileActiveProject()}
                   title="Save & Compile (Ctrl+S)"
                 >
@@ -449,42 +425,6 @@ function App() {
                 <FolderUp size={16} />
                 Import ZIP Project
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                disabled={enginesLoading}
-                onClick={() => void scanEngines()}
-              >
-                <RefreshCw size={15} />
-                {enginesLoading ? "Scanning..." : "Re-scan Toolchain"}
-              </button>
-              {!isAndroid && !tectonicAvailable && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-lg"
-                  disabled={installingTectonic}
-                  onClick={() => void installZeroConfigTectonic()}
-                >
-                  <Download size={15} />
-                  {installingTectonic
-                    ? "Installing Tectonic..."
-                    : "Install Tectonic (Zero-Config)"}
-                </button>
-              )}
-              {!isAndroid && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-lg"
-                  disabled={installingLatexLibs || installingTectonic}
-                  onClick={() => void installOverleafLatexLibraries()}
-                  title="Install Overleaf/Prism standard LaTeX packages & enable auto-install"
-                >
-                  <Download size={15} />
-                  {installingLatexLibs
-                    ? "Installing LaTeX Libraries..."
-                    : "Install Overleaf/Prism Libraries"}
-                </button>
-              )}
             </div>
 
             {mobileWorkspaces.length > 0 && (
@@ -505,31 +445,6 @@ function App() {
                 </div>
               </div>
             )}
-
-            <div className="engine-grid">
-              {engines.map((engine) => (
-                <div
-                  key={engine.id}
-                  className={`engine-card ${
-                    engine.available ? "engine-ok" : "engine-missing"
-                  }`}
-                >
-                  <div className="engine-top">
-                    <strong>{engine.name}</strong>
-                    <span
-                      className={`badge ${
-                        engine.available ? "badge-ok" : "badge-missing"
-                      }`}
-                    >
-                      {engine.available ? "Available" : "Not Found"}
-                    </span>
-                  </div>
-                  <p className="engine-meta">
-                    {engine.version ?? "Not installed on PATH"}
-                  </p>
-                </div>
-              ))}
-            </div>
           </div>
         </main>
       ) : isMobileLayout ? (

@@ -31,6 +31,7 @@ export function KatexPreview({ content, cursorOffset }: KatexPreviewProps) {
         displayMode: extracted.displayMode,
         throwOnError: false,
         strict: false,
+        trust: false,
         macros: PHYSICS_MACROS,
       });
       return { html, error: null };

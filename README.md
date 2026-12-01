@@ -19,6 +19,18 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
 - **STEM Support**: Instant KaTeX + `mhchem` inline math/chemistry preview, STEM equation palette, smart preamble package detector, and starter templates.
 - **Diagnostics, Preflight & Snapshots**: Clickable TeX log errors/warnings, preflight checks for unresolved `\ref`/`\cite` or missing images, and local `.diskleaf/snapshots/` history with diff and restore.
 
+### What's New in v0.1.2
+- **Zero-Wait Startup & Automatic Tectonic Setup**: Removed redundant startup toolchain/library scanning; **Tectonic** is the default engine (installed automatically by the setup installer, or on-demand on first compile), while `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX` remain selectable in the toolbar.
+- **Security Hardening**:
+  - Backend-enforced `AuthorizedWorkspaces` guard across all filesystem, compiler, snapshot, and SyncTeX IPC commands.
+  - Fail-closed `resolve_safe_path` canonicalization, symlink/junction guards in file tree traversal, and strict Content Security Policy (`tauri.conf.json`) with `trust: false` in KaTeX.
+  - `-no-shell-escape` enforced for `pdflatex`/`xelatex`/`lualatex`, CLI flag injection guards, 120s compile timeout, and 2 MB log/output caps.
+  - Hardened ZIP imports (10,000-entry limit, 512 MB uncompressed cap, `.git`/`.diskleaf` exclusion, and cleanup on abort) and verified pre-restore safety snapshots.
+- **RAM & Performance Optimizations**:
+  - Automatic offscreen PDF `<canvas>` eviction in `PdfViewer` to bound WebView2 GPU/RAM usage on large documents.
+  - 8-tab LRU cap for the CodeMirror `EditorState` cache, 250-line stdout buffer cap, and size-bounded preflight/snapshot diffing.
+  - Race-free dirty-state tracking in `saveTab` / `saveAllDirtyTabs`.
+
 ---
 
 ## Download & Install (For Users)
@@ -124,3 +136,4 @@ Production outputs are generated at:
 - `src-tauri/target/release/diskleaf.exe`
 - `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.1_x64-setup.exe`
 - `src-tauri/target/release/bundle/msi/DiskLeaf_0.1.1_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.2_x64-setup.exe` (v0.1.2)

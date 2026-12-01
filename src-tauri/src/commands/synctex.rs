@@ -1,7 +1,8 @@
-use crate::commands::fs_ops::resolve_safe_path;
+use crate::commands::fs_ops::{resolve_safe_path, AuthorizedWorkspaces};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tauri::State;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -122,12 +123,13 @@ pub fn synctex_forward(
     tex_file: String,
     line: u32,
     col: u32,
+    auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<Option<ForwardSyncLocation>, String> {
     let Some(synctex_bin) = find_synctex() else {
         return Ok(None);
     };
 
-    let root_path = PathBuf::from(&root);
+    let root_path = auth_state.verify(Path::new(&root))?;
     let pdf_target = resolve_synctex_pdf_target(&root_path, &pdf_path)?;
     let tex_abs = resolve_safe_path(&root_path, &tex_file)?;
 
@@ -193,12 +195,13 @@ pub fn synctex_inverse(
     page: u32,
     x: f64,
     y: f64,
+    auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<Option<InverseSyncLocation>, String> {
     let Some(synctex_bin) = find_synctex() else {
         return Ok(None);
     };
 
-    let root_path = PathBuf::from(&root);
+    let root_path = auth_state.verify(Path::new(&root))?;
     let pdf_target = resolve_synctex_pdf_target(&root_path, &pdf_path)?;
 
     let mut cmd = Command::new(synctex_bin);

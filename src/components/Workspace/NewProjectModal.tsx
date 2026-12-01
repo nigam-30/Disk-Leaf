@@ -42,7 +42,8 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
 
   const trimmedName = folderName.trim();
   const trimmedParent = parentDir.trim().replace(/[\\/]+$/, "");
-  const sep = trimmedParent.includes("/") && !trimmedParent.includes("\\") ? "/" : "\\";
+  const isWindows = platformInfo?.os === "windows";
+  const sep = isWindows || trimmedParent.includes("\\") ? "\\" : "/";
   const fullPath =
     trimmedParent && trimmedName ? `${trimmedParent}${sep}${trimmedName}` : "";
 

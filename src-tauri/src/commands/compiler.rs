@@ -1,10 +1,10 @@
-use crate::commands::fs_ops::resolve_safe_path;
+use crate::commands::fs_ops::{resolve_safe_path, AuthorizedWorkspaces};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command as TokioCommand;
@@ -270,26 +270,58 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
     {
         let url = "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.15.0/tectonic-0.15.0-x86_64-pc-windows-msvc.zip";
         let zip_path = bin_dir.join("tectonic.zip");
-        let esc = |p: &Path| p.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '{}' -OutFile '{}'; Expand-Archive -Path '{}' -DestinationPath '{}' -Force; Remove-Item '{}' -Force",
-            url,
-            esc(&zip_path),
-            esc(&zip_path),
-            esc(&bin_dir),
-            esc(&zip_path)
-        );
-        let mut cmd = TokioCommand::new("powershell");
-        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        let output = cmd
+        let dl = TokioCommand::new("curl.exe")
+            .args([
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--tlsv1.2",
+                url,
+                "-o",
+                &zip_path.to_string_lossy(),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .await
-            .map_err(|e| format!("Failed to launch PowerShell installer: {e}"))?;
-        if !output.status.success() {
-            let err = String::from_utf8_lossy(&output.stderr);
+            .map_err(|e| format!("Failed to run curl.exe: {e}"))?;
+        if !dl.status.success() {
+            let _ = fs::remove_file(&zip_path);
+            let err = String::from_utf8_lossy(&dl.stderr);
             return Err(format!("Failed to download Tectonic: {err}"));
         }
+
+        let extract_res = (|| -> Result<(), String> {
+            let file = fs::File::open(&zip_path)
+                .map_err(|e| format!("Failed to open downloaded Tectonic archive: {e}"))?;
+            let mut archive = zip::ZipArchive::new(file)
+                .map_err(|e| format!("Invalid Tectonic ZIP archive: {e}"))?;
+            let mut extracted_exe = false;
+            for i in 0..archive.len() {
+                let mut entry = archive
+                    .by_index(i)
+                    .map_err(|e| format!("Failed to read Tectonic archive entry: {e}"))?;
+                let Some(enclosed) = entry.enclosed_name() else {
+                    continue;
+                };
+                if enclosed.file_name().and_then(|n| n.to_str()) == Some("tectonic.exe")
+                    && !entry.is_dir()
+                {
+                    let out_path = bin_dir.join("tectonic.exe");
+                    let mut out = fs::File::create(&out_path)
+                        .map_err(|e| format!("Failed to create tectonic.exe: {e}"))?;
+                    std::io::copy(&mut entry, &mut out)
+                        .map_err(|e| format!("Failed to extract tectonic.exe: {e}"))?;
+                    extracted_exe = true;
+                    break;
+                }
+            }
+            if !extracted_exe {
+                return Err("tectonic.exe not found inside downloaded archive".to_string());
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_file(&zip_path);
+        extract_res?;
     }
 
     #[cfg(target_os = "android")]
@@ -462,16 +494,28 @@ pub async fn compile_project(
     build_dir: Option<String>,
     app: AppHandle,
     state: State<'_, CompilerState>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<CompileResult, String> {
+    const MAX_LOG_BYTES: usize = 2 * 1024 * 1024;
+    const COMPILE_TIMEOUT: Duration = Duration::from_secs(120);
+
     let allowed_engines = ["pdflatex", "xelatex", "lualatex", "tectonic"];
     if !allowed_engines.contains(&engine.as_str()) {
         return Err(format!("Unsupported TeX engine: {engine}"));
     }
 
-    let bin_path = find_executable(&engine, Some(&app))
-        .ok_or_else(|| format!("Engine '{engine}' was not found on PATH"))?;
+    let bin_path = match find_executable(&engine, Some(&app)) {
+        Some(p) => p,
+        None if engine == "tectonic" => {
+            let info = install_tectonic(app.clone()).await?;
+            info.path
+                .map(PathBuf::from)
+                .ok_or_else(|| "Tectonic was installed but its path could not be resolved".to_string())?
+        }
+        None => return Err(format!("Engine '{engine}' was not found on PATH")),
+    };
 
-    let root_path = PathBuf::from(&root);
+    let root_path = auth_state.verify(Path::new(&root))?;
     if !root_path.is_dir() {
         return Err(format!("Project directory does not exist: {root}"));
     }
@@ -484,6 +528,9 @@ pub async fn compile_project(
     let build_rel = build_dir
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| ".build".to_string());
+    if build_rel.starts_with('-') {
+        return Err("Build directory name cannot start with '-'".to_string());
+    }
     let build_abs = resolve_safe_path(&root_path, &build_rel)?;
     fs::create_dir_all(&build_abs)
         .map_err(|e| format!("Failed to create build directory {build_rel}: {e}"))?;
@@ -503,10 +550,14 @@ pub async fn compile_project(
 
     let started = Instant::now();
     let work_dir = entry_abs.parent().unwrap_or(&root_path);
-    let entry_input = entry_abs
+    let raw_entry_name = entry_abs
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| entry_file.clone());
+    if raw_entry_name.starts_with('-') {
+        return Err("Entry filename cannot start with '-'".to_string());
+    }
+    let entry_input = format!("./{raw_entry_name}");
     let out_dir_arg = if work_dir == root_path {
         build_rel.clone()
     } else {
@@ -528,6 +579,7 @@ pub async fn compile_project(
         ]);
     } else {
         cmd.args([
+            "-no-shell-escape",
             "-interaction=nonstopmode",
             "-file-line-error",
             "-synctex=1",
@@ -552,18 +604,28 @@ pub async fn compile_project(
     let app_out = app.clone();
     let out_task = tokio::spawn(async move {
         let mut collected = String::new();
+        let mut truncated = false;
+        let mut last_emit = Instant::now() - Duration::from_millis(50);
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out).lines();
             while let Ok(Some(line)) = reader.next_line().await {
-                collected.push_str(&line);
-                collected.push('\n');
-                let _ = app_out.emit(
-                    "compile:stdout",
-                    CompileStdoutEvent {
-                        stream: "stdout".to_string(),
-                        line,
-                    },
-                );
+                if collected.len() + line.len() + 1 <= MAX_LOG_BYTES {
+                    collected.push_str(&line);
+                    collected.push('\n');
+                } else if !truncated {
+                    truncated = true;
+                    collected.push_str("\n[DiskLeaf] Output truncated after 2 MB limit.\n");
+                }
+                if last_emit.elapsed() >= Duration::from_millis(20) {
+                    last_emit = Instant::now();
+                    let _ = app_out.emit(
+                        "compile:stdout",
+                        CompileStdoutEvent {
+                            stream: "stdout".to_string(),
+                            line,
+                        },
+                    );
+                }
             }
         }
         collected
@@ -572,30 +634,46 @@ pub async fn compile_project(
     let app_err = app.clone();
     let err_task = tokio::spawn(async move {
         let mut collected = String::new();
+        let mut truncated = false;
+        let mut last_emit = Instant::now() - Duration::from_millis(50);
         if let Some(err) = stderr {
             let mut reader = BufReader::new(err).lines();
             while let Ok(Some(line)) = reader.next_line().await {
-                collected.push_str(&line);
-                collected.push('\n');
-                let _ = app_err.emit(
-                    "compile:stdout",
-                    CompileStdoutEvent {
-                        stream: "stderr".to_string(),
-                        line,
-                    },
-                );
+                if collected.len() + line.len() + 1 <= MAX_LOG_BYTES {
+                    collected.push_str(&line);
+                    collected.push('\n');
+                } else if !truncated {
+                    truncated = true;
+                    collected.push_str("\n[DiskLeaf] Stderr truncated after 2 MB limit.\n");
+                }
+                if last_emit.elapsed() >= Duration::from_millis(20) {
+                    last_emit = Instant::now();
+                    let _ = app_err.emit(
+                        "compile:stdout",
+                        CompileStdoutEvent {
+                            stream: "stderr".to_string(),
+                            line,
+                        },
+                    );
+                }
             }
         }
         collected
     });
 
     let mut cancelled = false;
+    let mut timed_out = false;
     let status = tokio::select! {
         res = child.wait() => res.map_err(|e| format!("Failed waiting for {engine}: {e}"))?,
         _ = &mut cancel_rx => {
             cancelled = true;
             let _ = child.kill().await;
             child.wait().await.map_err(|e| format!("Failed killing {engine}: {e}"))?
+        }
+        _ = tokio::time::sleep(COMPILE_TIMEOUT) => {
+            timed_out = true;
+            let _ = child.kill().await;
+            child.wait().await.map_err(|e| format!("Timed out killing {engine}: {e}"))?
         }
     };
 
@@ -615,23 +693,32 @@ pub async fn compile_project(
 
     let built_pdf = build_abs.join(format!("{stem}.pdf"));
 
-    let pdf_rel_path = if !cancelled && built_pdf.is_file() {
+    let pdf_rel_path = if !cancelled && !timed_out && built_pdf.is_file() {
         Some(format!("{build_rel}/{stem}.pdf"))
     } else {
         None
     };
 
     let built_log = build_abs.join(format!("{stem}.log"));
-    let (log_rel_path, log_content) = if built_log.is_file() {
-        let content = fs::read_to_string(&built_log).unwrap_or_default();
+    let (log_rel_path, mut log_content) = if built_log.is_file() {
+        let bytes = fs::read(&built_log).unwrap_or_default();
+        let mut content = String::from_utf8_lossy(&bytes).into_owned();
+        if content.len() > MAX_LOG_BYTES {
+            content.truncate(MAX_LOG_BYTES);
+            content.push_str("\n[DiskLeaf] Log file truncated at 2 MB.\n");
+        }
         (Some(format!("{build_rel}/{stem}.log")), content)
     } else {
         let combined = format!("{stdout_text}{stderr_text}");
         (None, combined)
     };
 
+    if timed_out {
+        log_content.push_str("\n! Compilation timed out after 120 seconds.\n");
+    }
+
     let result = CompileResult {
-        success: !cancelled && status.success() && pdf_rel_path.is_some(),
+        success: !cancelled && !timed_out && status.success() && pdf_rel_path.is_some(),
         cancelled,
         engine,
         entry_file,
