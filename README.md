@@ -37,8 +37,7 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
 
 1. Go to the **Releases** section on GitHub (right sidebar → **Releases**).
 2. Download the latest Windows installer:
-   - `DiskLeaf_<version>_x64-setup.exe` (NSIS Setup Installer — recommended)
-   - or `DiskLeaf_<version>_x64_en-US.msi` (MSI Installer)
+   - `DiskLeaf_<version>_x64-setup.exe` (NSIS Setup Installer)
 3. Run the installer and launch **DiskLeaf**.
 4. **TeX Engine**: DiskLeaf automatically detects **MiKTeX** or **TeX Live** if installed on your system. If you don't have one installed, click **Install Tectonic (Zero-Config)** on the welcome screen.
 
@@ -128,9 +127,10 @@ npm run tauri dev
 # 3. Type-check and build only the frontend bundle (outputs to dist/)
 npm run build
 
-# 4. Build the production desktop binary and installers (.exe & .msi)
+# 4. Build the production desktop binary and installer (.exe)
 npm run tauri build
 ```
 
 Production outputs are generated at:
-- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.2_x64-setup.exe` (v0.1.2)
+- `src-tauri/target/release/diskleaf.exe`
+- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.2_x64-setup.exe`
