@@ -23,7 +23,7 @@
     <circle cx="256" cy="256" r="22" fill="#3B3630" stroke="#FAF6EE" stroke-width="8"/>
   </g>
   <text x="154" y="94" font-size="34" font-weight="800" fill="#2F2B26">DiskLeaf</text>
-  <text x="154" y="120" font-size="13.5" fill="#556B45" font-weight="700" letter-spacing="1.2">LOCAL-FIRST LATEX STUDIO · v0.1.2</text>
+  <text x="154" y="120" font-size="13.5" fill="#556B45" font-weight="700" letter-spacing="1.2">LOCAL-FIRST LATEX STUDIO</text>
 
   <text x="58" y="188" font-size="31" font-weight="700" fill="#2F2B26">Write LaTeX on your</text>
   <text x="58" y="226" font-size="31" font-weight="700" fill="#556B45">own disk. Zero cloud.</text>
@@ -31,7 +31,7 @@
   <text x="58" y="294" font-size="15" fill="#635C53">Instant KaTeX math preview &amp; isolated .build/ PDFs.</text>
 
   <rect x="58" y="328" width="174" height="38" rx="8" fill="#556B45"/>
-  <text x="145" y="352" text-anchor="middle" font-size="13.5" font-weight="700" fill="#FAF6EE">Download v0.1.2 .exe</text>
+  <text x="145" y="352" text-anchor="middle" font-size="13.5" font-weight="700" fill="#FAF6EE">Download Windows .exe</text>
   <rect x="246" y="328" width="174" height="38" rx="8" fill="#EBE2D2" stroke="#CBBFA8"/>
   <text x="333" y="352" text-anchor="middle" font-size="13.5" font-weight="600" fill="#3E3831">Import Overleaf ZIP</text>
 
