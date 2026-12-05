@@ -14,6 +14,8 @@ pub struct SnapshotInfo {
     pub timestamp_ms: u64,
     pub label: String,
     pub file_count: usize,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -72,8 +74,14 @@ fn is_snapshot_source(rel: &str) -> bool {
 fn collect_workspace_sources(root: &Path) -> BTreeMap<String, PathBuf> {
     let mut map = BTreeMap::new();
     for entry in WalkDir::new(root).into_iter().filter_map(Result::ok) {
+        if entry.path_is_symlink() {
+            continue;
+        }
         let path = entry.path();
-        if !path.is_file() {
+        let is_real_file = fs::symlink_metadata(path)
+            .map(|m| !m.file_type().is_symlink() && m.is_file())
+            .unwrap_or(false);
+        if !is_real_file {
             continue;
         }
         let rel = path
@@ -86,6 +94,32 @@ fn collect_workspace_sources(root: &Path) -> BTreeMap<String, PathBuf> {
         }
     }
     map
+}
+
+fn compute_sources_fingerprint(sources: &BTreeMap<String, PathBuf>) -> String {
+    // Fast FNV-1a 64-bit fingerprint over sorted (rel_path, byte_len, mtime_nanos)
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mix = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= b as u64;
+            *h = h.wrapping_mul(0x100000001b3);
+        }
+    };
+    for (rel, path) in sources {
+        mix(&mut hash, rel.as_bytes());
+        mix(&mut hash, &[0]);
+        if let Ok(meta) = fs::metadata(path) {
+            mix(&mut hash, &meta.len().to_le_bytes());
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0);
+            mix(&mut hash, &mtime_ns.to_le_bytes());
+        }
+    }
+    format!("{hash:016x}")
 }
 
 fn list_snapshots_inner(root_path: &Path) -> Result<Vec<SnapshotInfo>, String> {
@@ -121,6 +155,24 @@ fn create_snapshot_inner(root_path: &Path, label: Option<String>) -> Result<Snap
         ));
     }
 
+    let sources = collect_workspace_sources(root_path);
+    let fingerprint = compute_sources_fingerprint(&sources);
+    let resolved_label = label
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Manual Snapshot".to_string());
+
+    // Skip redundant auto-snapshots when no tracked source files changed
+    if resolved_label.starts_with("Before ") {
+        if let Ok(existing) = list_snapshots_inner(root_path) {
+            if let Some(latest) = existing.into_iter().next() {
+                if latest.fingerprint.as_deref() == Some(fingerprint.as_str()) {
+                    return Ok(latest);
+                }
+            }
+        }
+    }
+
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -132,7 +184,6 @@ fn create_snapshot_inner(root_path: &Path, label: Option<String>) -> Result<Snap
     fs::create_dir_all(&files_dir)
         .map_err(|e| format!("Failed to create snapshot directory: {e}"))?;
 
-    let sources = collect_workspace_sources(root_path);
     for (rel, abs_path) in &sources {
         let dest = files_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
         if let Some(parent) = dest.parent() {
@@ -146,11 +197,9 @@ fn create_snapshot_inner(root_path: &Path, label: Option<String>) -> Result<Snap
     let info = SnapshotInfo {
         id,
         timestamp_ms: now_ms,
-        label: label
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "Manual Snapshot".to_string()),
+        label: resolved_label,
         file_count: sources.len(),
+        fingerprint: Some(fingerprint),
     };
 
     let manifest = serde_json::to_string_pretty(&info)
@@ -175,127 +224,139 @@ fn create_snapshot_inner(root_path: &Path, label: Option<String>) -> Result<Snap
 }
 
 #[tauri::command]
-pub fn create_snapshot(
+pub async fn create_snapshot(
     root: String,
     label: Option<String>,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<SnapshotInfo, String> {
     let root_path = auth_state.verify(Path::new(&root))?;
-    create_snapshot_inner(&root_path, label)
+    tokio::task::spawn_blocking(move || create_snapshot_inner(&root_path, label))
+        .await
+        .map_err(|e| format!("Snapshot task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn list_snapshots(
+pub async fn list_snapshots(
     root: String,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<Vec<SnapshotInfo>, String> {
     let root_path = auth_state.verify(Path::new(&root))?;
-    list_snapshots_inner(&root_path)
+    tokio::task::spawn_blocking(move || list_snapshots_inner(&root_path))
+        .await
+        .map_err(|e| format!("List snapshots task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn diff_snapshot(
+pub async fn diff_snapshot(
     root: String,
     snapshot_id: String,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<Vec<SnapshotFileDiff>, String> {
-    let valid_id = validate_snapshot_id(&snapshot_id)?;
+    let valid_id = validate_snapshot_id(&snapshot_id)?.to_string();
     let root_path = auth_state.verify(Path::new(&root))?;
-    let files_dir = snapshots_root(&root_path).join(valid_id).join("files");
-    if !files_dir.is_dir() {
-        return Err(format!("Snapshot not found: {snapshot_id}"));
-    }
-
-    let snap_sources = collect_workspace_sources(&files_dir);
-    let curr_sources = collect_workspace_sources(&root_path);
-
-    let mut all_paths = BTreeSet::new();
-    all_paths.extend(snap_sources.keys().cloned());
-    all_paths.extend(curr_sources.keys().cloned());
-
-    let mut diffs = Vec::new();
-    let read_bounded = |p: &Path| -> Option<String> {
-        let meta = fs::metadata(p).ok()?;
-        if meta.len() > 2 * 1024 * 1024 {
-            return None;
+    tokio::task::spawn_blocking(move || {
+        let files_dir = snapshots_root(&root_path).join(&valid_id).join("files");
+        if !files_dir.is_dir() {
+            return Err(format!("Snapshot not found: {snapshot_id}"));
         }
-        fs::read_to_string(p).ok()
-    };
-    for rel in all_paths {
-        let snap_text = snap_sources.get(&rel).and_then(|p| read_bounded(p));
-        let curr_text = curr_sources.get(&rel).and_then(|p| read_bounded(p));
 
-        match (snap_text, curr_text) {
-            (Some(s), Some(c)) if s != c => {
-                diffs.push(SnapshotFileDiff {
-                    rel_path: rel,
-                    status: "modified".to_string(),
-                    snapshot_content: s,
-                    current_content: c,
-                });
+        let snap_sources = collect_workspace_sources(&files_dir);
+        let curr_sources = collect_workspace_sources(&root_path);
+
+        let mut all_paths = BTreeSet::new();
+        all_paths.extend(snap_sources.keys().cloned());
+        all_paths.extend(curr_sources.keys().cloned());
+
+        let mut diffs = Vec::new();
+        let read_bounded = |p: &Path| -> Option<String> {
+            let meta = fs::metadata(p).ok()?;
+            if meta.len() > 2 * 1024 * 1024 {
+                return None;
             }
-            (Some(s), None) => {
-                diffs.push(SnapshotFileDiff {
-                    rel_path: rel,
-                    status: "deleted".to_string(),
-                    snapshot_content: s,
-                    current_content: String::new(),
-                });
+            fs::read_to_string(p).ok()
+        };
+        for rel in all_paths {
+            let snap_text = snap_sources.get(&rel).and_then(|p| read_bounded(p));
+            let curr_text = curr_sources.get(&rel).and_then(|p| read_bounded(p));
+
+            match (snap_text, curr_text) {
+                (Some(s), Some(c)) if s != c => {
+                    diffs.push(SnapshotFileDiff {
+                        rel_path: rel,
+                        status: "modified".to_string(),
+                        snapshot_content: s,
+                        current_content: c,
+                    });
+                }
+                (Some(s), None) => {
+                    diffs.push(SnapshotFileDiff {
+                        rel_path: rel,
+                        status: "deleted".to_string(),
+                        snapshot_content: s,
+                        current_content: String::new(),
+                    });
+                }
+                (None, Some(c)) => {
+                    diffs.push(SnapshotFileDiff {
+                        rel_path: rel,
+                        status: "added".to_string(),
+                        snapshot_content: String::new(),
+                        current_content: c,
+                    });
+                }
+                _ => {}
             }
-            (None, Some(c)) => {
-                diffs.push(SnapshotFileDiff {
-                    rel_path: rel,
-                    status: "added".to_string(),
-                    snapshot_content: String::new(),
-                    current_content: c,
-                });
-            }
-            _ => {}
         }
-    }
 
-    Ok(diffs)
+        Ok(diffs)
+    })
+    .await
+    .map_err(|e| format!("Diff snapshot task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn restore_snapshot(
+pub async fn restore_snapshot(
     root: String,
     snapshot_id: String,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<(), String> {
-    let valid_id = validate_snapshot_id(&snapshot_id)?;
+    let valid_id = validate_snapshot_id(&snapshot_id)?.to_string();
     let root_path = auth_state.verify(Path::new(&root))?;
-    let files_dir = snapshots_root(&root_path).join(valid_id).join("files");
-    if !files_dir.is_dir() {
-        return Err(format!("Snapshot not found: {snapshot_id}"));
-    }
-
-    // Create safety backup before restoring; abort if backup fails
-    create_snapshot_inner(&root_path, Some(format!("Before restore ({valid_id})")))
-        .map_err(|e| format!("Aborting restore because safety backup failed: {e}"))?;
-
-    let snap_sources = collect_workspace_sources(&files_dir);
-    let curr_sources = collect_workspace_sources(&root_path);
-
-    for (rel, snap_abs) in &snap_sources {
-        let dest_abs = resolve_safe_path(&root_path, rel)?;
-        if let Some(parent) = dest_abs.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("Failed to create parent dir for {rel}: {e}"))?;
+    tokio::task::spawn_blocking(move || {
+        let files_dir = snapshots_root(&root_path).join(&valid_id).join("files");
+        if !files_dir.is_dir() {
+            return Err(format!("Snapshot not found: {snapshot_id}"));
         }
-        fs::copy(snap_abs, &dest_abs)
-            .map_err(|e| format!("Failed to restore {rel}: {e}"))?;
-    }
 
-    // Remove source files created after the snapshot was taken
-    for (rel, curr_abs) in curr_sources {
-        if !snap_sources.contains_key(&rel) {
-            fs::remove_file(&curr_abs)
-                .map_err(|e| format!("Failed to remove post-snapshot file {rel}: {e}"))?;
+        // Create safety backup before restoring; abort if backup fails
+        create_snapshot_inner(&root_path, Some(format!("Before restore ({valid_id})")))
+            .map_err(|e| format!("Aborting restore because safety backup failed: {e}"))?;
+
+        let snap_sources = collect_workspace_sources(&files_dir);
+        let curr_sources = collect_workspace_sources(&root_path);
+
+        for (rel, snap_abs) in &snap_sources {
+            let dest_abs = resolve_safe_path(&root_path, rel)?;
+            if let Some(parent) = dest_abs.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create parent dir for {rel}: {e}"))?;
+            }
+            fs::copy(snap_abs, &dest_abs)
+                .map_err(|e| format!("Failed to restore {rel}: {e}"))?;
         }
-    }
 
-    Ok(())
+        // Remove source files created after the snapshot was taken
+        for (rel, curr_abs) in curr_sources {
+            if !snap_sources.contains_key(&rel) {
+                fs::remove_file(&curr_abs)
+                    .map_err(|e| format!("Failed to remove post-snapshot file {rel}: {e}"))?;
+            }
+        }
+
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Restore snapshot task failed: {e}"))?
 }
 
 #[cfg(test)]

@@ -71,7 +71,7 @@ export function parseLatexLog(
 
   const updateFileStack = (rawLine: string) => {
     // Track TeX log open/close file parentheses: (./chapters/sec1.tex ... )
-    const tokenRe = /\(([^\s()]+?\.(?:tex|sty|cls|bib))|\)/gi;
+    const tokenRe = /\(([^()\r\n]+?\.(?:tex|sty|cls|bib))|\)/gi;
     let m: RegExpExecArray | null;
     while ((m = tokenRe.exec(rawLine)) !== null) {
       if (m[1]) {
@@ -210,7 +210,7 @@ const PACKAGE_RULES: PackageRule[] = [
 function stripTexComments(text: string): string {
   return text
     .split(/\r?\n/)
-    .map((line) => line.replace(/(?<!\\)%.*$/, ""))
+    .map((line) => line.replace(/(^|[^\\])(\\\\)*%.*$/, "$1$2"))
     .join("\n");
 }
 
@@ -270,6 +270,13 @@ export function extractMathAtCursor(
 ): ExtractedMath | null {
   if (!doc) return null;
 
+  // Scan a bounded window around the cursor so large documents stay fast on every keystroke
+  const WINDOW_RADIUS = 4000;
+  const winStart = Math.max(0, offset - WINDOW_RADIUS);
+  const winEnd = Math.min(doc.length, offset + WINDOW_RADIUS);
+  const slice = doc.slice(winStart, winEnd);
+  const localOffset = offset - winStart;
+
   const patterns: Array<{ re: RegExp; displayMode: boolean }> = [
     { re: /\$\$([\s\S]+?)\$\$/g, displayMode: true },
     { re: /\\\[([\s\S]+?)\\\]/g, displayMode: true },
@@ -283,10 +290,10 @@ export function extractMathAtCursor(
   for (const { re, displayMode } of patterns) {
     re.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = re.exec(doc)) !== null) {
+    while ((match = re.exec(slice)) !== null) {
       const start = match.index;
       const end = start + match[0].length;
-      if (offset >= start && offset <= end) {
+      if (localOffset >= start && localOffset <= end) {
         return {
           latex: match[1].trim(),
           displayMode,
@@ -298,10 +305,10 @@ export function extractMathAtCursor(
   // Fallback: check if cursor is inside \ce{...} outside explicit math delimiters
   const ceRe = /\\ce\{([^{}]+(?:\{[^{}]*\}[^{}]*)*)\}/g;
   let ceMatch: RegExpExecArray | null;
-  while ((ceMatch = ceRe.exec(doc)) !== null) {
+  while ((ceMatch = ceRe.exec(slice)) !== null) {
     const start = ceMatch.index;
     const end = start + ceMatch[0].length;
-    if (offset >= start && offset <= end) {
+    if (localOffset >= start && localOffset <= end) {
       return {
         latex: ceMatch[0],
         displayMode: false,
@@ -363,7 +370,7 @@ export function runPreflightCheck(
       : "";
 
     for (let i = 0; i < lines.length; i++) {
-      const lineText = lines[i].replace(/(?<!\\)%.*$/, "");
+      const lineText = lines[i].replace(/(^|[^\\])(\\\\)*%.*$/, "$1$2");
       if (!lineText.trim()) continue;
       const lineNum = i + 1;
 

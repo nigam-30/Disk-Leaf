@@ -29,7 +29,9 @@ export function PdfViewer() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pagesHostRef = useRef<HTMLDivElement | null>(null);
   const userScaledRef = useRef(false);
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
+  const [pdfDocVersion, setPdfDocVersion] = useState(0);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [scale, setScale] = useState(1.0);
@@ -59,21 +61,30 @@ export function PdfViewer() {
     };
   }, [pdfBytes, pdfRevision, useCanvasRenderer]);
 
+  // Load and parse PDF document only when pdfBytes / pdfRevision changes (not on zoom)
   useEffect(() => {
-    if (!useCanvasRenderer) return;
+    if (!useCanvasRenderer) {
+      if (pdfDocRef.current) {
+        void pdfDocRef.current.cleanup();
+        pdfDocRef.current = null;
+      }
+      return;
+    }
+
     let cancelled = false;
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
-    let observer: IntersectionObserver | null = null;
 
-    async function renderPdf() {
-      const host = pagesHostRef.current;
-      if (!host) return;
+    async function loadDocument() {
       setRenderError(null);
-
       if (!pdfBytes || pdfBytes.byteLength === 0) {
-        host.innerHTML = "";
+        if (pdfDocRef.current) {
+          void pdfDocRef.current.cleanup();
+          pdfDocRef.current = null;
+        }
+        if (pagesHostRef.current) pagesHostRef.current.innerHTML = "";
         setNumPages(0);
         setCurrentPage(1);
+        setPdfDocVersion((v) => v + 1);
         return;
       }
 
@@ -81,12 +92,17 @@ export function PdfViewer() {
         const copy = new Uint8Array(pdfBytes);
         loadingTask = pdfjsLib.getDocument({ data: copy });
         const pdfDoc = await loadingTask.promise;
-        if (cancelled) return;
-
+        if (cancelled) {
+          void pdfDoc.cleanup();
+          return;
+        }
+        if (pdfDocRef.current && pdfDocRef.current !== pdfDoc) {
+          void pdfDocRef.current.cleanup();
+        }
+        pdfDocRef.current = pdfDoc;
         setNumPages(pdfDoc.numPages);
         setCurrentPage((prev) => Math.min(Math.max(1, prev), pdfDoc.numPages));
 
-        const dpr = window.devicePixelRatio || 1;
         const firstPage = await pdfDoc.getPage(1);
         if (cancelled) return;
         const baseVp = firstPage.getViewport({ scale: 1 });
@@ -99,11 +115,42 @@ export function PdfViewer() {
             2.5,
             Math.max(0.4, Number(((hostWidth - 32) / baseVp.width).toFixed(2)))
           );
-          if (Math.abs(fitScale - scale) > 0.03) {
-            setScale(fitScale);
-            return;
-          }
+          setScale(fitScale);
         }
+
+        setPdfDocVersion((v) => v + 1);
+      } catch (err) {
+        if (!cancelled) {
+          setRenderError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    }
+
+    void loadDocument();
+
+    return () => {
+      cancelled = true;
+      if (loadingTask) {
+        void loadingTask.destroy();
+      }
+    };
+  }, [pdfBytes, pdfRevision, useCanvasRenderer]);
+
+  // Render visible pages from the cached PDFDocumentProxy when doc or zoom scale changes
+  useEffect(() => {
+    const pdfDoc = pdfDocRef.current;
+    const host = pagesHostRef.current;
+    if (!useCanvasRenderer || !pdfDoc || !host) return;
+
+    let cancelled = false;
+    let observer: IntersectionObserver | null = null;
+
+    async function renderPages() {
+      if (!pdfDoc || !host) return;
+      try {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const firstPage = await pdfDoc.getPage(1);
+        if (cancelled) return;
 
         host.innerHTML = "";
 
@@ -111,15 +158,16 @@ export function PdfViewer() {
         const defaultW = Math.round(defaultVp.width / dpr);
         const defaultH = Math.round(defaultVp.height / dpr);
 
+        const maxCachedPages = isAndroid ? 6 : 8;
         const renderedPages = new Map<number, HTMLDivElement>();
         const evictFarPages = (centerPage: number) => {
-          if (renderedPages.size <= 10) return;
+          if (renderedPages.size <= maxCachedPages + 2) return;
           const sorted = [...renderedPages.entries()].sort(
             (a, b) => Math.abs(b[0] - centerPage) - Math.abs(a[0] - centerPage)
           );
-          while (renderedPages.size > 8 && sorted.length > 0) {
+          while (renderedPages.size > maxCachedPages && sorted.length > 0) {
             const [farPage, farWrapper] = sorted.shift()!;
-            if (Math.abs(farPage - centerPage) <= 3) break;
+            if (Math.abs(farPage - centerPage) <= 2) break;
             const canvas = farWrapper.querySelector<HTMLCanvasElement>("canvas.pdf-page-canvas");
             if (canvas) {
               canvas.width = 0;
@@ -193,16 +241,13 @@ export function PdfViewer() {
       }
     }
 
-    void renderPdf();
+    void renderPages();
 
     return () => {
       cancelled = true;
       observer?.disconnect();
-      if (loadingTask) {
-        void loadingTask.destroy();
-      }
     };
-  }, [pdfBytes, pdfRevision, scale, useCanvasRenderer]);
+  }, [pdfDocVersion, scale, useCanvasRenderer, isAndroid]);
 
   // Highlight forward SyncTeX target
   useEffect(() => {

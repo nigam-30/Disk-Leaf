@@ -40,7 +40,13 @@
 
 ### Compile Flow
 1. User presses `Ctrl+S` or clicks **Compile**.
-2. Frontend flushes dirty tabs to disk via Tauri `write_file_text` IPC and takes an automatic snapshot in `.diskleaf/snapshots/`.
+2. Frontend flushes dirty tabs to disk via `write_file_text` IPC and triggers a non-blocking auto-snapshot in `.diskleaf/snapshots/` (skipped automatically if the FNV-1a `(rel_path, size, mtime)` fingerprint matches the latest snapshot).
 3. Frontend invokes `compile_project({ root, entryFile, engine, buildDir })`.
-4. Rust spawns the selected TeX binary, streams `compile:stdout` events, parses errors, and returns `{ success, pdfRelPath, logContent, durationMs }` pointing to `.build/<stem>.pdf`.
-5. PDF.js reloads the updated PDF and SyncTeX index is refreshed.
+4. Rust resolves the cached TeX binary path (`TOOL_PATH_CACHE`), spawns the selected engine with `-no-shell-escape` (for `pdflatex`/`xelatex`/`lualatex`) and a 120s timeout, streams throttled `compile:stdout` events, reads `.log` bounded to 2 MB, and returns `{ success, pdfRelPath, logContent, durationMs }` pointing to `.build/<stem>.pdf`.
+5. `PdfViewer` loads the updated PDF into a cached `PDFDocumentProxy` (reused across zoom changes) and refreshes SyncTeX coordinates.
+
+---
+
+## 4. Platform & Mobile Notes (Android / iOS)
+- **Desktop (Windows, macOS, Linux)**: Native WebView vector PDF preview (with one-click toggle to PDF.js SyncTeX canvas mode) and local TeX engine execution.
+- **Mobile (Android / iOS)**: Tauri v2 mobile entry point, `app_data_dir/workspaces` storage, responsive bottom-nav UI, touch symbol bar, and automatic PDF.js canvas rendering (since Android System WebView cannot render `application/pdf` in `<iframe>`). Full on-device PDF compilation on mobile requires an `aarch64-linux-android` binary in `jniLibs`, an embedded/WASM TeX engine, or an optional remote compile backend.

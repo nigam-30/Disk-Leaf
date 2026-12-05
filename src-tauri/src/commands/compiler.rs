@@ -1,9 +1,11 @@
 use crate::commands::fs_ops::{resolve_safe_path, AuthorizedWorkspaces};
 use serde::Serialize;
-use std::fs;
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -11,6 +13,12 @@ use tokio::process::Command as TokioCommand;
 use tokio::sync::oneshot;
 
 use std::sync::atomic::{AtomicU64, Ordering};
+
+static TOOL_PATH_CACHE: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+
+fn tool_cache() -> &'static Mutex<HashMap<String, PathBuf>> {
+    TOOL_PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -112,7 +120,25 @@ fn cached_bin_dir(app: Option<&AppHandle>) -> Option<PathBuf> {
         .map(|d| d.join("bin"))
 }
 
-fn find_executable(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
+pub(crate) fn find_executable(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
+    if let Ok(guard) = tool_cache().lock() {
+        if let Some(cached) = guard.get(bin) {
+            if cached.is_file() {
+                return Some(cached.clone());
+            }
+        }
+    }
+
+    let found = find_executable_uncached(bin, app);
+    if let Some(ref path) = found {
+        if let Ok(mut guard) = tool_cache().lock() {
+            guard.insert(bin.to_string(), path.clone());
+        }
+    }
+    found
+}
+
+fn find_executable_uncached(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
     if let Some(bin_dir) = cached_bin_dir(app) {
         #[cfg(windows)]
         let cached = bin_dir.join(format!("{bin}.exe"));
@@ -217,12 +243,13 @@ fn read_tool_version(path: &Path, arg: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn detect_tex_engines(app: AppHandle) -> Vec<EngineInfo> {
-    TOOL_SPECS
-        .iter()
-        .map(|spec| {
-            let found = find_executable(spec.id, Some(&app));
-            match found {
+pub async fn detect_tex_engines(app: AppHandle) -> Vec<EngineInfo> {
+    let mut set = tokio::task::JoinSet::new();
+    for (idx, spec) in TOOL_SPECS.iter().enumerate() {
+        let app_clone = app.clone();
+        set.spawn_blocking(move || {
+            let found = find_executable(spec.id, Some(&app_clone));
+            let info = match found {
                 Some(path) => {
                     let version = read_tool_version(&path, spec.version_arg);
                     EngineInfo {
@@ -242,9 +269,18 @@ pub fn detect_tex_engines(app: AppHandle) -> Vec<EngineInfo> {
                     path: None,
                     version: None,
                 },
-            }
-        })
-        .collect()
+            };
+            (idx, info)
+        });
+    }
+
+    let mut ordered: Vec<Option<EngineInfo>> = vec![None; TOOL_SPECS.len()];
+    while let Some(res) = set.join_next().await {
+        if let Ok((idx, info)) = res {
+            ordered[idx] = Some(info);
+        }
+    }
+    ordered.into_iter().flatten().collect()
 }
 
 #[tauri::command]
@@ -349,11 +385,20 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
         );
         let tgz_path = bin_dir.join("tectonic.tar.gz");
         let dl = TokioCommand::new("curl")
-            .args(["-fsSL", &url, "-o", &tgz_path.to_string_lossy()])
+            .args([
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--tlsv1.2",
+                &url,
+                "-o",
+                &tgz_path.to_string_lossy(),
+            ])
             .output()
             .await
             .map_err(|e| format!("Failed to run curl: {e}"))?;
         if !dl.status.success() {
+            let _ = fs::remove_file(&tgz_path);
             return Err(format!(
                 "Failed to download Tectonic: {}",
                 String::from_utf8_lossy(&dl.stderr)
@@ -365,6 +410,7 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
                 &tgz_path.to_string_lossy(),
                 "-C",
                 &bin_dir.to_string_lossy(),
+                "tectonic",
             ])
             .output()
             .await
@@ -535,6 +581,15 @@ pub async fn compile_project(
     fs::create_dir_all(&build_abs)
         .map_err(|e| format!("Failed to create build directory {build_rel}: {e}"))?;
 
+    let work_dir = entry_abs.parent().unwrap_or(&root_path);
+    let raw_entry_name = entry_abs
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| entry_file.clone());
+    if raw_entry_name.starts_with('-') {
+        return Err("Entry filename cannot start with '-'".to_string());
+    }
+
     let compile_id = NEXT_COMPILE_ID.fetch_add(1, Ordering::Relaxed);
     let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
     {
@@ -549,14 +604,6 @@ pub async fn compile_project(
     }
 
     let started = Instant::now();
-    let work_dir = entry_abs.parent().unwrap_or(&root_path);
-    let raw_entry_name = entry_abs
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| entry_file.clone());
-    if raw_entry_name.starts_with('-') {
-        return Err("Entry filename cannot start with '-'".to_string());
-    }
     let entry_input = format!("./{raw_entry_name}");
     let out_dir_arg = if work_dir == root_path {
         build_rel.clone()
@@ -616,7 +663,7 @@ pub async fn compile_project(
                     truncated = true;
                     collected.push_str("\n[DiskLeaf] Output truncated after 2 MB limit.\n");
                 }
-                if last_emit.elapsed() >= Duration::from_millis(20) {
+                if last_emit.elapsed() >= Duration::from_millis(50) {
                     last_emit = Instant::now();
                     let _ = app_out.emit(
                         "compile:stdout",
@@ -646,7 +693,7 @@ pub async fn compile_project(
                     truncated = true;
                     collected.push_str("\n[DiskLeaf] Stderr truncated after 2 MB limit.\n");
                 }
-                if last_emit.elapsed() >= Duration::from_millis(20) {
+                if last_emit.elapsed() >= Duration::from_millis(50) {
                     last_emit = Instant::now();
                     let _ = app_err.emit(
                         "compile:stdout",
@@ -701,10 +748,17 @@ pub async fn compile_project(
 
     let built_log = build_abs.join(format!("{stem}.log"));
     let (log_rel_path, mut log_content) = if built_log.is_file() {
-        let bytes = fs::read(&built_log).unwrap_or_default();
-        let mut content = String::from_utf8_lossy(&bytes).into_owned();
-        if content.len() > MAX_LOG_BYTES {
-            content.truncate(MAX_LOG_BYTES);
+        let mut buf = Vec::new();
+        let mut truncated_file = false;
+        if let Ok(f) = File::open(&built_log) {
+            let _ = f.take((MAX_LOG_BYTES + 1) as u64).read_to_end(&mut buf);
+            if buf.len() > MAX_LOG_BYTES {
+                buf.truncate(MAX_LOG_BYTES);
+                truncated_file = true;
+            }
+        }
+        let mut content = String::from_utf8_lossy(&buf).into_owned();
+        if truncated_file {
             content.push_str("\n[DiskLeaf] Log file truncated at 2 MB.\n");
         }
         (Some(format!("{build_rel}/{stem}.log")), content)

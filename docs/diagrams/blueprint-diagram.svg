@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 660" width="1100" height="660" font-family="Segoe UI, Inter, Arial, sans-serif">
   <rect width="1100" height="660" fill="#F1F3F2" rx="14" stroke="#CFD6D6" stroke-width="1.5"/>
-  <text x="550" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#21272B">DiskLeaf v0.1.2 — Application &amp; Module Blueprint</text>
+  <text x="550" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#21272B">DiskLeaf v0.1.3 — Application &amp; Module Blueprint</text>
   <text x="550" y="60" text-anchor="middle" font-size="13" fill="#5D686E">Desktop Workspace Layout, Frontend Modules &amp; Hardened Rust Native Services</text>
 
   <!-- Top Bar -->
@@ -51,7 +51,7 @@
   <text x="315" y="208" font-size="11" font-family="Consolas, monospace" fill="#8DB3B1">\usepackage[version=4]{mhchem}</text>
   <text x="315" y="228" font-size="11" font-family="Consolas, monospace" fill="#8DB3B1">\usepackage{physics, siunitx}</text>
   <text x="315" y="254" font-size="11" font-family="Consolas, monospace" fill="#EEF1F2">\[ E = \hbar \omega, \quad \ce{2H2 + O2 -&gt; 2H2O} \]</text>
-  <text x="315" y="286" font-size="11" fill="#AEB8BF">8-Tab LRU Cache · Race-Free Save · Ctrl+S Compile</text>
+  <text x="315" y="286" font-size="11" fill="#AEB8BF">8-Tab LRU Cache · Windowed KaTeX · Ctrl+S Compile</text>
   <text x="315" y="308" font-size="11" fill="#839199">Ctrl+Click SyncTeX · UTF-8 / Latin-1 + BOM Strip</text>
 
   <rect x="300" y="382" width="370" height="88" rx="6" fill="#E1EAE9" stroke="#688B8A" stroke-width="1.2"/>
@@ -64,7 +64,7 @@
   <text x="880" y="170" text-anchor="middle" font-size="13" font-weight="700" fill="#2E3B42">Right Pane: Vector PDF &amp; SyncTeX</text>
   <rect x="720" y="185" width="320" height="285" rx="6" fill="#FAFBFB" stroke="#9AA8AE"/>
   <text x="880" y="218" text-anchor="middle" font-size="14" font-weight="700" fill="#21272B">Preview from .build/main.pdf</text>
-  <text x="880" y="242" text-anchor="middle" font-size="11" fill="#5D686E">Native Blob + PDF.js Canvas Eviction</text>
+  <text x="880" y="242" text-anchor="middle" font-size="11" fill="#5D686E">Native Blob + Cached PDFDoc + DPR&lt;=2</text>
   <text x="880" y="275" text-anchor="middle" font-size="12" fill="#2E3B42">E = ħω     2H₂ + O₂ → 2H₂O</text>
   <rect x="755" y="295" width="250" height="85" rx="6" fill="#EBF0F0" stroke="#CFD6D8"/>
   <text x="880" y="332" text-anchor="middle" font-size="11" fill="#374247">TikZ / PGFPlots / ChemFig Diagrams</text>
@@ -80,7 +80,7 @@
 
   <rect x="555" y="500" width="505" height="135" rx="8" fill="#E1EAE9" stroke="#8DA8A7" stroke-width="1.5"/>
   <text x="575" y="525" font-size="13" font-weight="700" fill="#274242">Hardened Rust Backend (src-tauri/src/)</text>
-  <text x="575" y="550" font-size="11" fill="#355252">• fs_ops.rs &amp; watcher.rs — AuthorizedWorkspaces, symlink &amp; ZIP limits</text>
-  <text x="575" y="572" font-size="11" fill="#355252">• compiler.rs &amp; synctex.rs — -no-shell-escape, 120s cap, Tectonic auto</text>
-  <text x="575" y="594" font-size="11" fill="#355252">• snapshots.rs — Verified pre-restore backup, diff &amp; 1-click restore</text>
+  <text x="575" y="550" font-size="11" fill="#355252">• fs_ops.rs &amp; watcher.rs — Symlink guard, 10MB text cap, spawn_blocking</text>
+  <text x="575" y="572" font-size="11" fill="#355252">• compiler.rs &amp; synctex.rs — Tool cache, parallel probe, -no-shell-escape</text>
+  <text x="575" y="594" font-size="11" fill="#355252">• snapshots.rs — Fingerprinted auto-skip, diff &amp; clean tab restore</text>
 </svg>

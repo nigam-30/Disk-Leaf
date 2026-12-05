@@ -364,10 +364,22 @@ pub fn read_file_text(
     rel_path: String,
     auth_state: State<AuthorizedWorkspaces>,
 ) -> Result<String, String> {
+    const MAX_EDITOR_FILE_BYTES: u64 = 10 * 1024 * 1024;
     let root_path = auth_state.verify(Path::new(&root))?;
     let path = resolve_safe_path(&root_path, &rel_path)?;
+    let meta = fs::metadata(&path)
+        .map_err(|e| format!("Failed to stat file {rel_path}: {e}"))?;
+    if meta.len() > MAX_EDITOR_FILE_BYTES {
+        return Err(format!(
+            "File {rel_path} is too large to open in editor ({} MB > 10 MB limit)",
+            meta.len() / (1024 * 1024)
+        ));
+    }
     let bytes = fs::read(&path)
         .map_err(|e| format!("Failed to read file {rel_path}: {e}"))?;
+    if bytes.contains(&0) {
+        return Err(format!("Cannot open binary file as text: {rel_path}"));
+    }
     let text = match String::from_utf8(bytes) {
         Ok(s) => s,
         Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
@@ -486,14 +498,18 @@ pub fn import_external_file(
 }
 
 #[tauri::command]
-pub fn read_pdf_bytes(
+pub async fn read_pdf_bytes(
     root: String,
     pdf_rel_path: String,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<tauri::ipc::Response, String> {
     let root_path = auth_state.verify(Path::new(&root))?;
-    let path = resolve_safe_path(&root_path, &pdf_rel_path)?;
-    let bytes = fs::read(&path).map_err(|e| format!("Failed to read PDF {pdf_rel_path}: {e}"))?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        let path = resolve_safe_path(&root_path, &pdf_rel_path)?;
+        fs::read(&path).map_err(|e| format!("Failed to read PDF {pdf_rel_path}: {e}"))
+    })
+    .await
+    .map_err(|e| format!("PDF read task failed: {e}"))??;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -515,54 +531,68 @@ pub fn export_pdf(
 }
 
 #[tauri::command]
-pub fn export_project_zip(
+pub async fn export_project_zip(
     root: String,
     dest_zip_path: String,
     exclude_build_artifacts: Option<bool>,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<(), String> {
     let root_path = auth_state.verify(Path::new(&root))?;
 
-    let exclude_artifacts = exclude_build_artifacts.unwrap_or(true);
-    let zip_file = File::create(&dest_zip_path)
-        .map_err(|e| format!("Failed to create zip file: {e}"))?;
-    let mut zip = ZipWriter::new(zip_file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    tokio::task::spawn_blocking(move || {
+        let exclude_artifacts = exclude_build_artifacts.unwrap_or(true);
+        let zip_file = File::create(&dest_zip_path)
+            .map_err(|e| format!("Failed to create zip file: {e}"))?;
+        let mut zip = ZipWriter::new(zip_file);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
-    for entry in WalkDir::new(&root_path).into_iter().filter_map(Result::ok) {
-        let path = entry.path();
-        if path == root_path {
-            continue;
+        for entry in WalkDir::new(&root_path).into_iter().filter_map(Result::ok) {
+            if entry.path_is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if path == root_path {
+                continue;
+            }
+            let meta = match fs::symlink_metadata(path) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+
+            let rel = to_rel_string(&root_path, path);
+            if IGNORED_DIRS
+                .iter()
+                .any(|ignored| rel == *ignored || rel.starts_with(&format!("{ignored}/")))
+            {
+                continue;
+            }
+            if exclude_artifacts && is_build_artifact(&rel) {
+                continue;
+            }
+
+            if meta.is_dir() {
+                let dir_name = format!("{rel}/");
+                zip.add_directory(dir_name, options)
+                    .map_err(|e| format!("Failed to add directory to zip: {e}"))?;
+            } else if meta.is_file() {
+                zip.start_file(&rel, options)
+                    .map_err(|e| format!("Failed to add file {rel} to zip: {e}"))?;
+                let mut f = File::open(path)
+                    .map_err(|e| format!("Failed to read {rel} for zip: {e}"))?;
+                std::io::copy(&mut f, &mut zip)
+                    .map_err(|e| format!("Failed to write {rel} to zip: {e}"))?;
+            }
         }
 
-        let rel = to_rel_string(&root_path, path);
-        if IGNORED_DIRS
-            .iter()
-            .any(|ignored| rel == *ignored || rel.starts_with(&format!("{ignored}/")))
-        {
-            continue;
-        }
-        if exclude_artifacts && is_build_artifact(&rel) {
-            continue;
-        }
-
-        if path.is_dir() {
-            let dir_name = format!("{rel}/");
-            zip.add_directory(dir_name, options)
-                .map_err(|e| format!("Failed to add directory to zip: {e}"))?;
-        } else if path.is_file() {
-            zip.start_file(&rel, options)
-                .map_err(|e| format!("Failed to add file {rel} to zip: {e}"))?;
-            let mut f = File::open(path)
-                .map_err(|e| format!("Failed to read {rel} for zip: {e}"))?;
-            std::io::copy(&mut f, &mut zip)
-                .map_err(|e| format!("Failed to write {rel} to zip: {e}"))?;
-        }
-    }
-
-    zip.finish()
-        .map_err(|e| format!("Failed to finalize zip archive: {e}"))?;
-    Ok(())
+        zip.finish()
+            .map_err(|e| format!("Failed to finalize zip archive: {e}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("ZIP export task failed: {e}"))?
 }
 
 fn is_sensitive_zip_entry(rel_str: &str) -> bool {
@@ -578,26 +608,14 @@ fn is_sensitive_zip_entry(rel_str: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn import_project_zip(
+pub async fn import_project_zip(
     zip_path: String,
     dest_dir: String,
     strip_single_root: Option<bool>,
-    auth_state: State<AuthorizedWorkspaces>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
 ) -> Result<(), String> {
     const MAX_ZIP_ENTRIES: usize = 10_000;
     const MAX_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
-
-    let zip_file = File::open(&zip_path)
-        .map_err(|e| format!("Failed to open zip archive {zip_path}: {e}"))?;
-    let mut archive = ZipArchive::new(zip_file)
-        .map_err(|e| format!("Invalid zip archive: {e}"))?;
-
-    if archive.len() > MAX_ZIP_ENTRIES {
-        return Err(format!(
-            "ZIP archive has too many entries ({} > {MAX_ZIP_ENTRIES})",
-            archive.len()
-        ));
-    }
 
     let dest_root = PathBuf::from(&dest_dir);
     if !dest_root.exists() {
@@ -609,95 +627,121 @@ pub fn import_project_zip(
     }
     let canon_dest = auth_state.authorize(&dest_root)?;
 
-    let should_strip = strip_single_root.unwrap_or(true);
-    let mut common_root: Option<String> = None;
-    let mut can_strip = should_strip;
+    tokio::task::spawn_blocking(move || {
+        let zip_file = File::open(&zip_path)
+            .map_err(|e| format!("Failed to open zip archive {zip_path}: {e}"))?;
+        let mut archive = ZipArchive::new(zip_file)
+            .map_err(|e| format!("Invalid zip archive: {e}"))?;
 
-    if can_strip {
+        if archive.len() > MAX_ZIP_ENTRIES {
+            return Err(format!(
+                "ZIP archive has too many entries ({} > {MAX_ZIP_ENTRIES})",
+                archive.len()
+            ));
+        }
+
+        let should_strip = strip_single_root.unwrap_or(true);
+        let mut common_root: Option<String> = None;
+        let mut can_strip = should_strip;
+
+        if can_strip {
+            for i in 0..archive.len() {
+                let file = archive
+                    .by_index(i)
+                    .map_err(|e| format!("Failed to read zip entry: {e}"))?;
+                let Some(enclosed) = file.enclosed_name() else {
+                    continue;
+                };
+                let rel_str = enclosed.to_string_lossy().replace('\\', "/");
+                if is_sensitive_zip_entry(&rel_str) {
+                    continue;
+                }
+                let first_comp = rel_str.split('/').next().unwrap_or("");
+                if first_comp.is_empty() || (!rel_str.contains('/') && !file.is_dir()) {
+                    can_strip = false;
+                    break;
+                }
+                match &common_root {
+                    None => common_root = Some(first_comp.to_string()),
+                    Some(existing) if existing != first_comp => {
+                        can_strip = false;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let strip_prefix = if can_strip {
+            common_root.map(|r| format!("{r}/"))
+        } else {
+            None
+        };
+
+        let mut total_extracted: u64 = 0;
+        let mut created_files: Vec<PathBuf> = Vec::new();
+        let mut created_dirs: Vec<PathBuf> = Vec::new();
+
         for i in 0..archive.len() {
-            let file = archive
+            let mut file = archive
                 .by_index(i)
                 .map_err(|e| format!("Failed to read zip entry: {e}"))?;
             let Some(enclosed) = file.enclosed_name() else {
                 continue;
             };
-            let rel_str = enclosed.to_string_lossy().replace('\\', "/");
+            let mut rel_str = enclosed.to_string_lossy().replace('\\', "/");
+
+            if let Some(prefix) = &strip_prefix {
+                if let Some(stripped) = rel_str.strip_prefix(prefix) {
+                    rel_str = stripped.to_string();
+                } else if rel_str == prefix.trim_end_matches('/') {
+                    continue;
+                }
+            }
+
             if is_sensitive_zip_entry(&rel_str) {
                 continue;
             }
-            let first_comp = rel_str.split('/').next().unwrap_or("");
-            if first_comp.is_empty() || (!rel_str.contains('/') && !file.is_dir()) {
-                can_strip = false;
-                break;
-            }
-            match &common_root {
-                None => common_root = Some(first_comp.to_string()),
-                Some(existing) if existing != first_comp => {
-                    can_strip = false;
-                    break;
+
+            let target_path = resolve_safe_path(&canon_dest, &rel_str)?;
+            if file.is_dir() {
+                if !target_path.exists() {
+                    created_dirs.push(target_path.clone());
                 }
-                _ => {}
-            }
-        }
-    }
-
-    let strip_prefix = if can_strip {
-        common_root.map(|r| format!("{r}/"))
-    } else {
-        None
-    };
-
-    let mut total_extracted: u64 = 0;
-    let mut created_files: Vec<PathBuf> = Vec::new();
-
-    for i in 0..archive.len() {
-        let mut file = archive
-            .by_index(i)
-            .map_err(|e| format!("Failed to read zip entry: {e}"))?;
-        let Some(enclosed) = file.enclosed_name() else {
-            continue;
-        };
-        let mut rel_str = enclosed.to_string_lossy().replace('\\', "/");
-
-        if let Some(prefix) = &strip_prefix {
-            if let Some(stripped) = rel_str.strip_prefix(prefix) {
-                rel_str = stripped.to_string();
-            } else if rel_str == prefix.trim_end_matches('/') {
-                continue;
-            }
-        }
-
-        if is_sensitive_zip_entry(&rel_str) {
-            continue;
-        }
-
-        let target_path = resolve_safe_path(&canon_dest, &rel_str)?;
-        if file.is_dir() {
-            fs::create_dir_all(&target_path)
-                .map_err(|e| format!("Failed to create directory {rel_str}: {e}"))?;
-        } else {
-            if let Some(parent) = target_path.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("Failed to create parent directory for {rel_str}: {e}"))?;
-            }
-            let mut out = File::create(&target_path)
-                .map_err(|e| format!("Failed to create file {rel_str}: {e}"))?;
-            created_files.push(target_path.clone());
-            let mut limited = (&mut file).take(MAX_ZIP_EXTRACT_BYTES.saturating_sub(total_extracted) + 1);
-            let written = std::io::copy(&mut limited, &mut out)
-                .map_err(|e| format!("Failed to extract file {rel_str}: {e}"))?;
-            total_extracted = total_extracted.saturating_add(written);
-            if total_extracted > MAX_ZIP_EXTRACT_BYTES {
-                drop(out);
-                for f in &created_files {
-                    let _ = fs::remove_file(f);
+                fs::create_dir_all(&target_path)
+                    .map_err(|e| format!("Failed to create directory {rel_str}: {e}"))?;
+            } else {
+                if let Some(parent) = target_path.parent() {
+                    if !parent.exists() {
+                        created_dirs.push(parent.to_path_buf());
+                    }
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("Failed to create parent directory for {rel_str}: {e}"))?;
                 }
-                return Err("ZIP extraction aborted: archive exceeds 512 MB uncompressed limit".to_string());
+                let mut out = File::create(&target_path)
+                    .map_err(|e| format!("Failed to create file {rel_str}: {e}"))?;
+                created_files.push(target_path.clone());
+                let mut limited = (&mut file).take(MAX_ZIP_EXTRACT_BYTES.saturating_sub(total_extracted) + 1);
+                let written = std::io::copy(&mut limited, &mut out)
+                    .map_err(|e| format!("Failed to extract file {rel_str}: {e}"))?;
+                total_extracted = total_extracted.saturating_add(written);
+                if total_extracted > MAX_ZIP_EXTRACT_BYTES {
+                    drop(out);
+                    for f in &created_files {
+                        let _ = fs::remove_file(f);
+                    }
+                    for d in created_dirs.iter().rev() {
+                        let _ = fs::remove_dir(d);
+                    }
+                    return Err("ZIP extraction aborted: archive exceeds 512 MB uncompressed limit".to_string());
+                }
             }
         }
-    }
 
-    Ok(())
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("ZIP import task failed: {e}"))?
 }
 
 #[cfg(test)]

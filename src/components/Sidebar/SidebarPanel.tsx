@@ -79,8 +79,11 @@ export function SidebarPanel({
   const currentTab = tabs.find((t) => t.relPath === activeTabPath) ?? null;
 
   const outline = useMemo(
-    () => (currentTab ? parseOutline(currentTab.content) : []),
-    [currentTab?.content]
+    () =>
+      !collapsed && activeTab === "outline" && currentTab
+        ? parseOutline(currentTab.content)
+        : [],
+    [collapsed, activeTab, currentTab?.content]
   );
 
   const filteredSnippets = useMemo(

@@ -46,22 +46,26 @@ Disk_Leaf/
 ## 2. Core Tauri IPC Contracts
 
 ### Filesystem & Workspace
-- `pick_or_create_workspace() -> WorkspaceInfo { rootPath, name, files[] }`
-- `read_file_text(root, relPath) -> string`
+- `open_workspace(rootPath, createStarterIfEmpty?) -> WorkspaceInfo { rootPath, name, files[] }`
+- `list_workspace_files(root) -> WorkspaceEntry[]`
+- `read_file_text(root, relPath) -> string` *(10 MB size cap, NUL-byte binary guard, BOM strip)*
 - `write_file_text(root, relPath, content) -> void`
 - `create_entry(root, relPath, kind: "file" | "dir") -> void`
 - `rename_entry(root, oldRelPath, newRelPath) -> void`
-- `delete_entry(root, relPath) -> void`
+- `delete_entry(root, relPath) -> void` *(UI confirms before permanent deletion)*
+- `import_external_file(root, srcPath, destRelPath) -> void`
+- `read_pdf_bytes(root, pdfRelPath) -> Uint8Array` *(async `spawn_blocking`)*
 - `export_pdf(root, pdfRelPath, destPath) -> void`
-- `export_project_zip(root, destZipPath, excludeBuildArtifacts?: boolean) -> void`
-- `import_project_zip(zipPath, destDir, stripSingleRoot?: boolean) -> void`
+- `export_project_zip(root, destZipPath, excludeBuildArtifacts?: boolean) -> void` *(async `spawn_blocking`, symlink-safe)*
+- `import_project_zip(zipPath, destDir, stripSingleRoot?: boolean) -> void` *(async `spawn_blocking`, 10k entries / 512 MB cap)*
+- `get_platform_info() -> PlatformInfo`, `get_mobile_workspaces_root() -> string`, `list_mobile_workspaces() -> MobileWorkspaceSummary[]`
 
 ### Compiler & Diagnostics
-- `detect_tex_engines() -> EngineInfo[]` *(checks `pdflatex`, `xelatex`, `lualatex`, `tectonic`, `biber`, `synctex`)*
-- `install_tectonic() -> EngineInfo`
-- `compile_project(root, entryFile, engine, buildDir?) -> CompileResult`
+- `detect_tex_engines() -> EngineInfo[]` *(parallel `JoinSet` probe for `pdflatex`, `xelatex`, `lualatex`, `tectonic`, `biber`, `synctex`)*
+- `install_tectonic() -> EngineInfo` & `install_latex_libraries() -> string`
+- `compile_project(root, entryFile, engine, buildDir?) -> CompileResult` *(cached tool paths, `-no-shell-escape`, 120s timeout, bounded 2 MB log)*
 - `stop_compile() -> void`
-- Events: `compile:stdout`
+- Events: `compile:stdout` *(50 ms throttled)*, `fs:changed`
 
 ### SyncTeX & Snapshots
 - `synctex_forward(root, pdfPath, texFile, line, col) -> { page, x, y } | null`

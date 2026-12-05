@@ -696,7 +696,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           : null,
         entryFile: state.entryFile ? remapPath(state.entryFile) : null,
       }));
-      await get().refreshFileTree();
+      void get().refreshFileTree();
       void get().runPreflight();
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
@@ -722,7 +722,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           activeTabPath: activeRemoved ? (nextTabs[0]?.relPath ?? null) : state.activeTabPath,
         };
       });
-      await get().refreshFileTree();
+      void get().refreshFileTree();
       void get().runPreflight();
     } catch (err) {
       set({ errorMessage: err instanceof Error ? err.message : String(err) });
@@ -800,12 +800,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     try {
       await get().saveAllDirtyTabs();
-      try {
-        await createSnapshot(rootPath, `Before ${selectedEngine} build`);
-        void get().loadSnapshots();
-      } catch {
-        // Non-fatal if snapshot fails
-      }
+      // Run pre-build snapshot in background so compilation starts immediately
+      void createSnapshot(rootPath, `Before ${selectedEngine} build`)
+        .then(() => get().loadSnapshots())
+        .catch(() => {
+          // Non-fatal if snapshot fails
+        });
       const result = await compileProject(
         rootPath,
         targetEntry,
@@ -848,7 +848,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           : `Compile failed (${diagnostics.filter((d) => d.severity === "error").length} errors)`,
       });
 
-      await get().refreshFileTree();
+      void get().refreshFileTree();
       void get().runPreflight();
     } catch (err) {
       set({
@@ -1033,19 +1033,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       await restoreSnapshot(rootPath, snapshotId);
       await get().refreshFileTree();
       await get().loadSnapshots();
-      // Reload open tabs from restored disk files
-      const reloadedTabs = await Promise.all(
+      // Reload open tabs from restored disk files; drop tabs whose files were removed
+      const reloadedResults = await Promise.all(
         tabs.map(async (tab) => {
           try {
             const content = await readFileText(rootPath, tab.relPath);
             return { ...tab, content, savedContent: content, dirty: false };
           } catch {
-            return tab;
+            return null;
           }
         })
       );
+      const reloadedTabs = reloadedResults.filter(
+        (t): t is EditorTab => t !== null
+      );
+      const currentActive = get().activeTabPath;
+      const nextActive =
+        currentActive && reloadedTabs.some((t) => t.relPath === currentActive)
+          ? currentActive
+          : reloadedTabs[0]?.relPath ?? null;
       set({
         tabs: reloadedTabs,
+        activeTabPath: nextActive,
         snapshotDiffModal: null,
         statusMessage: `Restored snapshot ${snapshotId}`,
       });

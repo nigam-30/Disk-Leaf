@@ -169,7 +169,14 @@ function TreeNode({
             type="button"
             className="icon-btn icon-btn-danger"
             title="Delete"
-            onClick={() => void onDelete(entry.relPath)}
+            onClick={() => {
+              const label = entry.isDir
+                ? `folder "${entry.relPath}" and all its contents`
+                : `file "${entry.relPath}"`;
+              if (window.confirm(`Permanently delete ${label}?`)) {
+                void onDelete(entry.relPath);
+              }
+            }}
           >
             <Trash2 size={12} />
           </button>

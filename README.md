@@ -19,6 +19,17 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
 - **STEM Support**: Instant KaTeX + `mhchem` inline math/chemistry preview, STEM equation palette, smart preamble package detector, and starter templates.
 - **Diagnostics, Preflight & Snapshots**: Clickable TeX log errors/warnings, preflight checks for unresolved `\ref`/`\cite` or missing images, and local `.diskleaf/snapshots/` history with diff and restore.
 
+### What's New in v0.1.3
+- **Faster PDF Compilation & Non-Blocking I/O**:
+  - Pre-compile auto-snapshots now run non-blocking in the background and skip redundant file copies via an FNV-1a `(rel_path, size, mtime)` fingerprint when no tracked sources changed.
+  - Discovered TeX binary paths are cached in `TOOL_PATH_CACHE`, `detect_tex_engines` probes all 6 tools in parallel (`tokio::task::JoinSet`), and heavy ZIP/PDF/snapshot/SyncTeX operations run on `tokio::task::spawn_blocking`.
+  - Bounded `.log` reads (`File::take` up to 2 MB) and 50 ms throttled `compile:stdout` streaming.
+- **Smoother PDF Viewer & Editor Responsiveness**:
+  - `PdfViewer` caches the parsed `PDFDocumentProxy` across zoom changes (eliminating full PDF re-parsing on zoom), caps canvas DPR at `2`, and bounds offscreen page canvases (`8` desktop / `6` Android).
+  - Bounded `extractMathAtCursor` to a `±4000`-character window around the cursor, gated `parseOutline` to when the Outline tab is visible, fixed `\\%` comment stripping and log file paths with spaces, and synced closed/deleted tabs on snapshot restore.
+- **Security & Safety Hardening**:
+  - Symlink filtering in `export_project_zip` and `collect_workspace_sources`, `10 MB` + binary NUL-byte guards in `read_file_text`, directory cleanup on aborted ZIP imports, `--proto =https --tlsv1.2` + single-binary extraction for non-Windows Tectonic downloads, leading-`-` filename guards in SyncTeX, and a confirmation prompt before permanent file/folder deletion.
+
 ### What's New in v0.1.2
 - **Zero-Wait Startup & Automatic Tectonic Setup**: Removed redundant startup toolchain/library scanning; **Tectonic** is the default engine (installed automatically by the setup installer, or on-demand on first compile), while `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX` remain selectable in the toolbar.
 - **Security Hardening**:
@@ -30,6 +41,14 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
   - Automatic offscreen PDF `<canvas>` eviction in `PdfViewer` to bound WebView2 GPU/RAM usage on large documents.
   - 8-tab LRU cap for the CodeMirror `EditorState` cache, 250-line stdout buffer cap, and size-bounded preflight/snapshot diffing.
   - Race-free dirty-state tracking in `saveTab` / `saveAllDirtyTabs`.
+
+---
+
+## Mobile Support (Android & iOS Status)
+
+DiskLeaf already includes Tauri v2 mobile scaffolding (`#[cfg_attr(mobile, tauri::mobile_entry_point)]`, mobile workspace storage, responsive bottom navigation, a touch-friendly LaTeX symbol bar, and automatic PDF.js canvas rendering on Android).
+- **Works offline today**: `.tex`/`.bib` editing, instant KaTeX math preview, preflight checks, local snapshots, and ZIP project import/export.
+- **Local PDF compilation roadmap**: Desktop `tectonic` / `pdflatex` binaries cannot run directly on Android or iOS (iOS also restricts spawning child processes). Full on-device PDF compilation requires either bundling an `aarch64-linux-android` TeX binary via `jniLibs`, embedding an in-process/WASM TeX engine (e.g., Tectonic/BusyTeX), or connecting an optional self-hosted/remote compile backend.
 
 ---
 
@@ -133,4 +152,4 @@ npm run tauri build
 
 Production outputs are generated at:
 - `src-tauri/target/release/diskleaf.exe`
-- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.2_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.3_x64-setup.exe`
