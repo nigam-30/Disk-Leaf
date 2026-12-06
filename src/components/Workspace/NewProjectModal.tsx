@@ -123,7 +123,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
               value={folderName}
               onChange={(e) => setFolderName(e.target.value)}
               placeholder="e.g. QuantumLabReport"
-              autoFocus
+              autoFocus={!isMobile}
             />
           </div>
 
@@ -131,23 +131,39 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
             <label className="form-label" htmlFor="new-project-parent">
               Parent Location
             </label>
-            <div style={{ display: "flex", gap: "8px" }}>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               <input
                 id="new-project-parent"
                 className="form-input"
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: "160px" }}
                 value={parentDir}
                 onChange={(e) => setParentDir(e.target.value)}
                 placeholder="e.g. D:\Papers"
               />
-              {!isMobile && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleBrowseParent()}
+                title="Open File Manager to choose a folder"
+              >
+                <FolderOpen size={14} />
+                Browse
+              </button>
+              {isMobile && (
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => void handleBrowseParent()}
+                  onClick={() => {
+                    void getMobileWorkspacesRoot()
+                      .then((dir) => {
+                        setParentDir(dir);
+                        setLocalError(null);
+                      })
+                      .catch(() => {});
+                  }}
+                  title="Use private app storage"
                 >
-                  <FolderOpen size={14} />
-                  Browse
+                  App Storage
                 </button>
               )}
             </div>

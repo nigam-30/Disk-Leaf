@@ -1,0 +1,4 @@
+/* Windows / Desktop Shell-specific styles */
+.shell-windows {
+  /* Desktop shell inherits shared base variables and dense IDE layout from App.css */
+}

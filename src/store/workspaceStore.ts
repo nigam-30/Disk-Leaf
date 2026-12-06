@@ -1,5 +1,9 @@
 import { create } from "zustand";
 import {
+  cancelWasmCompile,
+  compileWithWasm,
+} from "../services/wasmLatexCompiler";
+import {
   compileProject,
   createEntry,
   createSnapshot,
@@ -222,7 +226,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   engines: [],
   enginesLoading: false,
-  selectedEngine: "tectonic",
+  selectedEngine: "pdflatex",
 
   rootPath: null,
   workspaceName: null,
@@ -331,9 +335,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setEntryFile: (relPath) => set({ entryFile: relPath }),
 
   openFolderPicker: async () => {
-    const picked = await pickFolderDialog();
-    if (picked) {
-      await get().openFolderPath(picked);
+    try {
+      const picked = await pickFolderDialog();
+      if (picked) {
+        await get().openFolderPath(picked);
+      }
+    } catch (err) {
+      set({
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
     }
   },
 
@@ -806,12 +816,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         .catch(() => {
           // Non-fatal if snapshot fails
         });
-      const result = await compileProject(
-        rootPath,
-        targetEntry,
-        selectedEngine,
-        ".build"
+
+      const { platformInfo, engines } = get();
+      const hasNativeEngine = engines.some(
+        (e) => e.id === selectedEngine && e.available
       );
+      const useWasm = Boolean(platformInfo?.isMobile && !hasNativeEngine);
+
+      const result = useWasm
+        ? await compileWithWasm({
+            rootPath,
+            entryFile: targetEntry,
+            engine: selectedEngine,
+            files,
+            buildDir: ".build",
+            onStatus: (msg) => set({ statusMessage: msg }),
+          })
+        : await compileProject(
+            rootPath,
+            targetEntry,
+            selectedEngine,
+            ".build"
+          );
       const diagnostics = parseLatexLog(
         result.logContent,
         rootPath,
@@ -861,6 +887,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   cancelCompile: async () => {
+    const { platformInfo } = get();
+    if (platformInfo?.isMobile) {
+      cancelWasmCompile();
+      set({
+        compiling: false,
+        compileSuccess: false,
+        statusMessage: "Compilation cancelled",
+      });
+      return;
+    }
     try {
       await stopCompile();
     } catch {

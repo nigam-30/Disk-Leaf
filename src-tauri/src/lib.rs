@@ -29,6 +29,8 @@ pub fn run() {
             commands::fs_ops::delete_entry,
             commands::fs_ops::import_external_file,
             commands::fs_ops::read_pdf_bytes,
+            commands::fs_ops::read_file_bytes,
+            commands::fs_ops::write_file_bytes,
             commands::fs_ops::export_pdf,
             commands::fs_ops::export_project_zip,
             commands::fs_ops::import_project_zip,

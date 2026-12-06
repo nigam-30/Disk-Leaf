@@ -514,6 +514,48 @@ pub async fn read_pdf_bytes(
 }
 
 #[tauri::command]
+pub async fn read_file_bytes(
+    root: String,
+    rel_path: String,
+    auth_state: State<'_, AuthorizedWorkspaces>,
+) -> Result<tauri::ipc::Response, String> {
+    const MAX_ASSET_BYTES: u64 = 50 * 1024 * 1024;
+    let root_path = auth_state.verify(Path::new(&root))?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        let path = resolve_safe_path(&root_path, &rel_path)?;
+        let meta = fs::metadata(&path)
+            .map_err(|e| format!("Failed to stat file {rel_path}: {e}"))?;
+        if meta.len() > MAX_ASSET_BYTES {
+            return Err(format!("File {rel_path} exceeds 50 MB limit"));
+        }
+        fs::read(&path).map_err(|e| format!("Failed to read file {rel_path}: {e}"))
+    })
+    .await
+    .map_err(|e| format!("File read task failed: {e}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn write_file_bytes(
+    root: String,
+    rel_path: String,
+    bytes: Vec<u8>,
+    auth_state: State<'_, AuthorizedWorkspaces>,
+) -> Result<(), String> {
+    let root_path = auth_state.verify(Path::new(&root))?;
+    tokio::task::spawn_blocking(move || {
+        let path = resolve_safe_path(&root_path, &rel_path)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create parent directories: {e}"))?;
+        }
+        fs::write(&path, bytes).map_err(|e| format!("Failed to write file {rel_path}: {e}"))
+    })
+    .await
+    .map_err(|e| format!("File write task failed: {e}"))?
+}
+
+#[tauri::command]
 pub fn export_pdf(
     root: String,
     pdf_rel_path: String,

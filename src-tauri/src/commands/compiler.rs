@@ -558,7 +558,14 @@ pub async fn compile_project(
                 .map(PathBuf::from)
                 .ok_or_else(|| "Tectonic was installed but its path could not be resolved".to_string())?
         }
-        None => return Err(format!("Engine '{engine}' was not found on PATH")),
+        None => {
+            #[cfg(target_os = "android")]
+            return Err(format!(
+                "On-device TeX binary '{engine}' is not bundled on Android. Use Offline KaTeX Preview or export .tex/.zip to compile on desktop."
+            ));
+            #[cfg(not(target_os = "android"))]
+            return Err(format!("Engine '{engine}' was not found on PATH"));
+        }
     };
 
     let root_path = auth_state.verify(Path::new(&root))?;
