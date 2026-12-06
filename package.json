@@ -30,7 +30,6 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "texlyre-busytex": "^1.4.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

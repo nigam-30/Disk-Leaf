@@ -1,9 +1,5 @@
 import { create } from "zustand";
 import {
-  cancelWasmCompile,
-  compileWithWasm,
-} from "../services/wasmLatexCompiler";
-import {
   compileProject,
   createEntry,
   createSnapshot,
@@ -817,27 +813,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           // Non-fatal if snapshot fails
         });
 
-      const { platformInfo, engines } = get();
-      const hasNativeEngine = engines.some(
-        (e) => e.id === selectedEngine && e.available
+      const result = await compileProject(
+        rootPath,
+        targetEntry,
+        selectedEngine,
+        ".build"
       );
-      const useWasm = Boolean(platformInfo?.isMobile && !hasNativeEngine);
-
-      const result = useWasm
-        ? await compileWithWasm({
-            rootPath,
-            entryFile: targetEntry,
-            engine: selectedEngine,
-            files,
-            buildDir: ".build",
-            onStatus: (msg) => set({ statusMessage: msg }),
-          })
-        : await compileProject(
-            rootPath,
-            targetEntry,
-            selectedEngine,
-            ".build"
-          );
       const diagnostics = parseLatexLog(
         result.logContent,
         rootPath,
@@ -887,16 +868,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   cancelCompile: async () => {
-    const { platformInfo } = get();
-    if (platformInfo?.isMobile) {
-      cancelWasmCompile();
-      set({
-        compiling: false,
-        compileSuccess: false,
-        statusMessage: "Compilation cancelled",
-      });
-      return;
-    }
     try {
       await stopCompile();
     } catch {

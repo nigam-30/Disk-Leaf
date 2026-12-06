@@ -4,9 +4,7 @@ import { NewProjectModal } from "./components/Workspace/NewProjectModal";
 import { LegalModal } from "./components/Legal/LegalModal";
 import { onCompileStdout, onFsChanged } from "./services/tauriApi";
 import { useWorkspaceStore } from "./store/workspaceStore";
-import { useResponsiveLayout } from "./hooks/useResponsiveLayout";
 import { WindowsShell } from "./platforms/windows/WindowsShell";
-import { AndroidShell } from "./platforms/android/AndroidShell";
 import "./App.css";
 
 const LEGAL_STORAGE_KEY = "diskleaf.legalAccepted.v1";
@@ -21,7 +19,6 @@ function App() {
       return false;
     }
   });
-  const { isMobileLayout } = useResponsiveLayout();
 
   const { initPlatform, appendStdoutLine, refreshFileTree } =
     useWorkspaceStore();
@@ -74,17 +71,10 @@ function App() {
 
   return (
     <>
-      {isMobileLayout ? (
-        <AndroidShell
-          onOpenNewProject={() => setNewProjectOpen(true)}
-          onOpenLegal={() => setLegalOpen(true)}
-        />
-      ) : (
-        <WindowsShell
-          onOpenNewProject={() => setNewProjectOpen(true)}
-          onOpenLegal={() => setLegalOpen(true)}
-        />
-      )}
+      <WindowsShell
+        onOpenNewProject={() => setNewProjectOpen(true)}
+        onOpenLegal={() => setLegalOpen(true)}
+      />
 
       <SnapshotDiffModal />
       <NewProjectModal
