@@ -78,7 +78,25 @@ export async function installLatexLibraries(): Promise<string> {
   return invoke<string>("install_latex_libraries");
 }
 
+declare global {
+  interface Window {
+    DiskLeafAndroid?: {
+      pickFolder?: () => void;
+    };
+    __onDiskleafFolderPicked?: (path: string | null) => void;
+  }
+}
+
 export async function pickFolderDialog(title = "Open or Create LaTeX Project Folder"): Promise<string | null> {
+  if (typeof window !== "undefined" && window.DiskLeafAndroid?.pickFolder) {
+    return new Promise<string | null>((resolve) => {
+      window.__onDiskleafFolderPicked = (path: string | null) => {
+        delete window.__onDiskleafFolderPicked;
+        resolve(path || null);
+      };
+      window.DiskLeafAndroid!.pickFolder!();
+    });
+  }
   const selected = await open({
     directory: true,
     multiple: false,
@@ -180,6 +198,19 @@ export async function importExternalFile(
 export async function readPdfBytes(root: string, pdfRelPath: string): Promise<Uint8Array> {
   const buf = await invoke<ArrayBuffer>("read_pdf_bytes", { root, pdfRelPath });
   return new Uint8Array(buf);
+}
+
+export async function readFileBytes(root: string, relPath: string): Promise<Uint8Array> {
+  const buf = await invoke<ArrayBuffer>("read_file_bytes", { root, relPath });
+  return new Uint8Array(buf);
+}
+
+export async function writeFileBytes(
+  root: string,
+  relPath: string,
+  bytes: Uint8Array
+): Promise<void> {
+  return invoke("write_file_bytes", { root, relPath, bytes: Array.from(bytes) });
 }
 
 export async function exportPdf(
