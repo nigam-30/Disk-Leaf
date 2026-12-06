@@ -2,7 +2,7 @@
 
 > **Project**: DiskLeaf (Local-First, Server-Independent LaTeX Writer & Compiler)  
 > **Stack**: Tauri v2 (Rust) + React + TypeScript + Vite + CodeMirror 6 + PDF.js + KaTeX  
-> **Primary Targets**: Windows (MiKTeX / Tectonic), macOS, Linux
+> **Primary Targets**: Windows (MiKTeX / Tectonic), Android (BusyTeX WASM), macOS, Linux
 
 ---
 
@@ -50,6 +50,11 @@
 - **Preflight Check**: Report unresolved `\ref`/`\cite`, missing image paths, and overfull `\hbox` warnings.
 - **Zero-Config Tectonic Support**: Optional one-click Tectonic binary download/cache for users without MiKTeX/TeX Live.
 - **Installer Build**: Package Windows `.msi` / `.exe` (and macOS/Linux targets).
+
+### Phase 5 — Android Shell & Offline WASM Compilation
+- **Platform-Split Shells**: Separate `WindowsShell` and `AndroidShell` with responsive routing and a first-run `LegalModal`.
+- **On-Device BusyTeX WASM**: Integrate `texlyre-busytex` (`public/core/busytex/`) with `read_file_bytes` / `write_file_bytes` IPC for offline `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX` PDF builds on Android.
+- **Android Packaging**: Generate Tauri v2 Android Gradle project (`src-tauri/gen/android/`) and mobile-first `OfflineLatexPreview`.
 
 ---
 

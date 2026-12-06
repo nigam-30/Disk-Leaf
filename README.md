@@ -6,7 +6,7 @@
 
 **First-Local, Server-Independent LaTeX Writer & Compiler**
 
-DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **CodeMirror 6**, **WebView2 Native PDF / PDF.js**, and **KaTeX**.
+DiskLeaf is a lightweight native desktop and mobile LaTeX studio built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **CodeMirror 6**, **WebView2 Native PDF / PDF.js**, **BusyTeX (WASM)**, and **KaTeX**.
 
 ---
 
@@ -44,11 +44,11 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
 
 ---
 
-## Mobile Support (Android & iOS Status)
+## Mobile Support (Android & Offline WASM Compilation)
 
-DiskLeaf already includes Tauri v2 mobile scaffolding (`#[cfg_attr(mobile, tauri::mobile_entry_point)]`, mobile workspace storage, responsive bottom navigation, a touch-friendly LaTeX symbol bar, and automatic PDF.js canvas rendering on Android).
-- **Works offline today**: `.tex`/`.bib` editing, instant KaTeX math preview, preflight checks, local snapshots, and ZIP project import/export.
-- **Local PDF compilation roadmap**: Desktop `tectonic` / `pdflatex` binaries cannot run directly on Android or iOS (iOS also restricts spawning child processes). Full on-device PDF compilation requires either bundling an `aarch64-linux-android` TeX binary via `jniLibs`, embedding an in-process/WASM TeX engine (e.g., Tectonic/BusyTeX), or connecting an optional self-hosted/remote compile backend.
+DiskLeaf includes a dedicated **Android Shell** (`src/platforms/android/AndroidShell.tsx`), Tauri v2 mobile scaffolding (`#[cfg_attr(mobile, tauri::mobile_entry_point)]`, `src-tauri/gen/android/`), mobile workspace storage, responsive 4-tab bottom navigation (`Files`, `Editor`, `PDF`, `Problems`), a touch-friendly LaTeX symbol bar, and automatic PDF.js canvas rendering.
+- **Works offline today (Desktop & Android)**: `.tex`/`.bib` editing, instant KaTeX math & `OfflineLatexPreview` rendering, preflight checks, local snapshots, ZIP project import/export, and **on-device PDF compilation**.
+- **On-Device Android PDF Compilation**: Powered by **BusyTeX WASM** (`texlyre-busytex` in `src/services/wasmLatexCompiler.ts` + `public/core/busytex/`), supporting `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX` completely offline on Android without any external server.
 
 ---
 
@@ -89,6 +89,8 @@ DiskLeaf already includes Tauri v2 mobile scaffolding (`#[cfg_attr(mobile, tauri
 ### Repository Structure
 ```text
 Disk_Leaf/
+├── design-system/
+│   └── diskleaf-android/         # Android UI tokens, MASTER.md & preview
 ├── docs/
 │   ├── 01-project-plan.md
 │   ├── 02-what-and-why.md
@@ -100,29 +102,35 @@ Disk_Leaf/
 │       ├── architecture-flow.svg
 │       └── blueprint-diagram.svg
 ├── public/
+│   ├── core/busytex/             # BusyTeX WASM + TeX Live data bundle
 │   └── diskleaf-logo.svg
 ├── src/                          # React + TypeScript Frontend
 │   ├── components/
 │   │   ├── Diagnostics/          # Log, Problems & Preflight drawer
 │   │   ├── Editor/               # CodeMirror 6 + KaTeX inline preview
+│   │   ├── Legal/                # Privacy Policy & User Agreement modal
 │   │   ├── Preview/              # Native Vector PDF + SyncTeX viewer
 │   │   ├── Sidebar/              # FileTree, Outline, STEM, Templates, Snapshots
 │   │   └── Workspace/            # NewProjectModal
-│   ├── services/                 # Tauri IPC wrappers, diagnostics, STEM snippets
+│   ├── platforms/
+│   │   ├── android/              # AndroidShell, OfflineLatexPreview, android.css
+│   │   └── windows/              # WindowsShell, windows.css
+│   ├── services/                 # Tauri IPC, BusyTeX WASM compiler, diagnostics, STEM snippets
 │   ├── store/                    # Zustand workspace state
 │   ├── templates/                # STEM starter .tex templates
-│   ├── App.tsx
+│   ├── App.tsx                   # Platform router (WindowsShell / AndroidShell)
 │   └── App.css
 ├── src-tauri/                    # Rust Backend (Tauri v2)
 │   ├── Cargo.toml
 │   ├── tauri.conf.json
+│   ├── gen/android/              # Generated Tauri Android Gradle project
 │   └── src/
 │       ├── main.rs
 │       ├── lib.rs
 │       ├── watcher.rs            # Filesystem watcher (notify)
 │       └── commands/
 │           ├── compiler.rs       # Engine detection, Tectonic install, TeX runner
-│           ├── fs_ops.rs         # Workspace CRUD, import/export ZIP & PDF
+│           ├── fs_ops.rs         # Workspace CRUD, byte I/O, import/export ZIP & PDF
 │           ├── snapshots.rs      # Local snapshot history, diff & restore
 │           └── synctex.rs        # Forward & inverse SyncTeX
 └── package.json

@@ -10,11 +10,11 @@
 
   <rect width="1100" height="680" fill="#F1F3F2" rx="14" stroke="#CFD6D6" stroke-width="1.5"/>
   <text x="550" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#21272B">DiskLeaf v0.1.3 — Architecture Flow</text>
-  <text x="550" y="60" text-anchor="middle" font-size="13" fill="#5D686E">Local-First LaTeX Studio · Sandboxed IPC · Isolated .build/ Pipeline</text>
+  <text x="550" y="60" text-anchor="middle" font-size="13" fill="#5D686E">Local-First LaTeX Studio · Desktop &amp; Android · Sandboxed IPC · Isolated .build/ Pipeline</text>
 
   <!-- Frontend Zone (River Stone) -->
   <rect x="30" y="85" width="660" height="250" rx="12" fill="#E6EAEB" stroke="#A6B4BA" stroke-width="1.8"/>
-  <text x="50" y="112" font-size="15" font-weight="700" fill="#2E3B42">Frontend UI (React + TypeScript + Strict CSP)</text>
+  <text x="50" y="112" font-size="15" font-weight="700" fill="#2E3B42">Frontend UI (WindowsShell / AndroidShell · React + Strict CSP)</text>
 
   <rect x="50" y="130" width="190" height="90" rx="8" fill="#FAFBFB" stroke="#7D8F97" stroke-width="1.5"/>
   <text x="145" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">CodeMirror 6 Editor</text>
@@ -23,10 +23,10 @@
   <text x="145" y="210" text-anchor="middle" font-size="11" fill="#466E6E">Smart Preamble &amp; Preflight</text>
 
   <rect x="265" y="130" width="190" height="90" rx="8" fill="#FAFBFB" stroke="#7D8F97" stroke-width="1.5"/>
-  <text x="360" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Instant STEM Preview</text>
-  <text x="360" y="176" text-anchor="middle" font-size="11" fill="#556066">KaTeX (trust: false)</text>
-  <text x="360" y="193" text-anchor="middle" font-size="11" fill="#556066">mhchem (\ce{H2O})</text>
-  <text x="360" y="210" text-anchor="middle" font-size="11" fill="#556066">Physics Macros (\bra, \dv)</text>
+  <text x="360" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">STEM &amp; WASM Preview</text>
+  <text x="360" y="176" text-anchor="middle" font-size="11" fill="#556066">KaTeX (trust: false) + mhchem</text>
+  <text x="360" y="193" text-anchor="middle" font-size="11" fill="#556066">OfflineLatexPreview (Android)</text>
+  <text x="360" y="210" text-anchor="middle" font-size="11" fill="#466E6E">BusyTeX WASM Worker (Mobile)</text>
 
   <rect x="480" y="130" width="190" height="90" rx="8" fill="#FAFBFB" stroke="#7D8F97" stroke-width="1.5"/>
   <text x="575" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#21272B">Vector &amp; Canvas PDF</text>
@@ -36,7 +36,7 @@
 
   <rect x="50" y="240" width="620" height="75" rx="8" fill="#D8E0E2" stroke="#8CA0A6" stroke-width="1.5"/>
   <text x="360" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#263339">Tauri v2 IPC Bridge (AuthorizedWorkspaces Guard)</text>
-  <text x="360" y="285" text-anchor="middle" font-size="11" fill="#3D4E56">open_workspace  |  compile_project  |  import_project_zip  |  export_pdf / zip</text>
+  <text x="360" y="285" text-anchor="middle" font-size="11" fill="#3D4E56">open_workspace  |  compile_project  |  read/write_file_bytes  |  export_pdf / zip</text>
   <text x="360" y="302" text-anchor="middle" font-size="11" fill="#3D4E56">Events: compile:stdout (throttled), fs:changed  ·  SyncTeX forward / inverse</text>
 
   <line x1="240" y1="175" x2="263" y2="175" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
@@ -72,9 +72,9 @@
   <text x="197" y="606" text-anchor="middle" font-size="11" fill="#355252">Hidden Cache: .build/*.pdf, .diskleaf/snapshots</text>
 
   <rect x="375" y="542" width="295" height="88" rx="8" fill="#D2DFDE" stroke="#759998" stroke-width="1.5"/>
-  <text x="522" y="568" text-anchor="middle" font-size="13" font-weight="700" fill="#223A3A">Local TeX Engines (Offline)</text>
-  <text x="522" y="588" text-anchor="middle" font-size="11" fill="#355252">Tectonic (Installer + Auto-CTAN)</text>
-  <text x="522" y="606" text-anchor="middle" font-size="11" fill="#355252">MiKTeX / TeX Live (pdflatex, xelatex, lualatex)</text>
+  <text x="522" y="568" text-anchor="middle" font-size="13" font-weight="700" fill="#223A3A">Offline TeX Engines (Desktop &amp; Mobile)</text>
+  <text x="522" y="588" text-anchor="middle" font-size="11" fill="#355252">Desktop: Tectonic, MiKTeX, TeX Live</text>
+  <text x="522" y="606" text-anchor="middle" font-size="11" fill="#355252">Android: BusyTeX WASM (pdf/xe/lualatex)</text>
 
   <line x1="145" y1="315" x2="145" y2="415" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
   <line x1="360" y1="315" x2="360" y2="415" stroke="#466E6E" stroke-width="2" marker-end="url(#arr3-slate)"/>
