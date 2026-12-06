@@ -6,7 +6,7 @@
 
 **First-Local, Server-Independent LaTeX Writer & Compiler**
 
-DiskLeaf is a lightweight native desktop and mobile LaTeX studio built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **CodeMirror 6**, **WebView2 Native PDF / PDF.js**, **BusyTeX (WASM)**, and **KaTeX**.
+DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rust)**, **React**, **TypeScript**, **CodeMirror 6**, **WebView2 Native PDF / PDF.js**, and **KaTeX**.
 
 ---
 
@@ -25,7 +25,7 @@ DiskLeaf is a lightweight native desktop and mobile LaTeX studio built with **Ta
   - Discovered TeX binary paths are cached in `TOOL_PATH_CACHE`, `detect_tex_engines` probes all 6 tools in parallel (`tokio::task::JoinSet`), and heavy ZIP/PDF/snapshot/SyncTeX operations run on `tokio::task::spawn_blocking`.
   - Bounded `.log` reads (`File::take` up to 2 MB) and 50 ms throttled `compile:stdout` streaming.
 - **Smoother PDF Viewer & Editor Responsiveness**:
-  - `PdfViewer` caches the parsed `PDFDocumentProxy` across zoom changes (eliminating full PDF re-parsing on zoom), caps canvas DPR at `2`, and bounds offscreen page canvases (`8` desktop / `6` Android).
+  - `PdfViewer` caches the parsed `PDFDocumentProxy` across zoom changes (eliminating full PDF re-parsing on zoom), caps canvas DPR at `2`, and bounds offscreen page canvases.
   - Bounded `extractMathAtCursor` to a `±4000`-character window around the cursor, gated `parseOutline` to when the Outline tab is visible, fixed `\\%` comment stripping and log file paths with spaces, and synced closed/deleted tabs on snapshot restore.
 - **Security & Safety Hardening**:
   - Symlink filtering in `export_project_zip` and `collect_workspace_sources`, `10 MB` + binary NUL-byte guards in `read_file_text`, directory cleanup on aborted ZIP imports, `--proto =https --tlsv1.2` + single-binary extraction for non-Windows Tectonic downloads, leading-`-` filename guards in SyncTeX, and a confirmation prompt before permanent file/folder deletion.
@@ -41,14 +41,6 @@ DiskLeaf is a lightweight native desktop and mobile LaTeX studio built with **Ta
   - Automatic offscreen PDF `<canvas>` eviction in `PdfViewer` to bound WebView2 GPU/RAM usage on large documents.
   - 8-tab LRU cap for the CodeMirror `EditorState` cache, 250-line stdout buffer cap, and size-bounded preflight/snapshot diffing.
   - Race-free dirty-state tracking in `saveTab` / `saveAllDirtyTabs`.
-
----
-
-## Mobile Support (Android & Offline WASM Compilation)
-
-DiskLeaf includes a dedicated **Android Shell** (`src/platforms/android/AndroidShell.tsx`), Tauri v2 mobile scaffolding (`#[cfg_attr(mobile, tauri::mobile_entry_point)]`, `src-tauri/gen/android/`), mobile workspace storage, responsive 4-tab bottom navigation (`Files`, `Editor`, `PDF`, `Problems`), a touch-friendly LaTeX symbol bar, and automatic PDF.js canvas rendering.
-- **Works offline today (Desktop & Android)**: `.tex`/`.bib` editing, instant KaTeX math & `OfflineLatexPreview` rendering, preflight checks, local snapshots, ZIP project import/export, and **on-device PDF compilation**.
-- **On-Device Android PDF Compilation**: Powered by **BusyTeX WASM** (`texlyre-busytex` in `src/services/wasmLatexCompiler.ts` + `public/core/busytex/`), supporting `pdfLaTeX`, `XeLaTeX`, and `LuaLaTeX` completely offline on Android without any external server.
 
 ---
 
@@ -89,8 +81,6 @@ DiskLeaf includes a dedicated **Android Shell** (`src/platforms/android/AndroidS
 ### Repository Structure
 ```text
 Disk_Leaf/
-├── design-system/
-│   └── diskleaf-android/         # Android UI tokens, MASTER.md & preview
 ├── docs/
 │   ├── 01-project-plan.md
 │   ├── 02-what-and-why.md
@@ -102,35 +92,29 @@ Disk_Leaf/
 │       ├── architecture-flow.svg
 │       └── blueprint-diagram.svg
 ├── public/
-│   ├── core/busytex/             # BusyTeX WASM + TeX Live data bundle
 │   └── diskleaf-logo.svg
 ├── src/                          # React + TypeScript Frontend
 │   ├── components/
 │   │   ├── Diagnostics/          # Log, Problems & Preflight drawer
 │   │   ├── Editor/               # CodeMirror 6 + KaTeX inline preview
-│   │   ├── Legal/                # Privacy Policy & User Agreement modal
 │   │   ├── Preview/              # Native Vector PDF + SyncTeX viewer
 │   │   ├── Sidebar/              # FileTree, Outline, STEM, Templates, Snapshots
 │   │   └── Workspace/            # NewProjectModal
-│   ├── platforms/
-│   │   ├── android/              # AndroidShell, OfflineLatexPreview, android.css
-│   │   └── windows/              # WindowsShell, windows.css
-│   ├── services/                 # Tauri IPC, BusyTeX WASM compiler, diagnostics, STEM snippets
+│   ├── services/                 # Tauri IPC wrappers, diagnostics, STEM snippets
 │   ├── store/                    # Zustand workspace state
 │   ├── templates/                # STEM starter .tex templates
-│   ├── App.tsx                   # Platform router (WindowsShell / AndroidShell)
+│   ├── App.tsx
 │   └── App.css
 ├── src-tauri/                    # Rust Backend (Tauri v2)
 │   ├── Cargo.toml
 │   ├── tauri.conf.json
-│   ├── gen/android/              # Generated Tauri Android Gradle project
 │   └── src/
 │       ├── main.rs
 │       ├── lib.rs
 │       ├── watcher.rs            # Filesystem watcher (notify)
 │       └── commands/
 │           ├── compiler.rs       # Engine detection, Tectonic install, TeX runner
-│           ├── fs_ops.rs         # Workspace CRUD, byte I/O, import/export ZIP & PDF
+│           ├── fs_ops.rs         # Workspace CRUD, import/export ZIP & PDF
 │           ├── snapshots.rs      # Local snapshot history, diff & restore
 │           └── synctex.rs        # Forward & inverse SyncTeX
 └── package.json
