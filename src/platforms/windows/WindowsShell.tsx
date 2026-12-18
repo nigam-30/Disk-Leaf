@@ -42,6 +42,7 @@ export function WindowsShell({ onOpenNewProject, onOpenLegal }: WindowsShellProp
   const splitMainRef = useRef<HTMLDivElement | null>(null);
 
   const {
+    engines,
     selectedEngine,
     rootPath,
     workspaceName,
@@ -191,11 +192,15 @@ export function WindowsShell({ onOpenNewProject, onOpenLegal }: WindowsShellProp
             onChange={(e) => setSelectedEngine(e.target.value)}
             aria-label="TeX Engine"
           >
-            {COMPILER_ENGINES.map((eng) => (
-              <option key={eng.id} value={eng.id}>
-                {eng.name}
-              </option>
-            ))}
+            {COMPILER_ENGINES.map((eng) => {
+              const info = engines.find((e) => e.id === eng.id);
+              const available = info ? info.available : true;
+              return (
+                <option key={eng.id} value={eng.id} disabled={!available}>
+                  {available ? eng.name : `${eng.name} (not installed)`}
+                </option>
+              );
+            })}
           </select>
 
           {rootPath && (

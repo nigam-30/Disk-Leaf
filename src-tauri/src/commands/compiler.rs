@@ -115,9 +115,55 @@ const TOOL_SPECS: &[ToolSpec] = &[
     },
 ];
 
+fn app_install_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+}
+
+fn dir_is_writable(dir: &Path) -> bool {
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".diskleaf-write-probe");
+    if fs::write(&probe, b"ok").is_ok() {
+        let _ = fs::remove_file(&probe);
+        true
+    } else {
+        false
+    }
+}
+
 fn cached_bin_dir(app: Option<&AppHandle>) -> Option<PathBuf> {
     app.and_then(|a| a.path().app_local_data_dir().ok())
         .map(|d| d.join("bin"))
+}
+
+fn preferred_bin_dir(app: Option<&AppHandle>) -> Option<PathBuf> {
+    if let Some(install_dir) = app_install_dir() {
+        let local_bin = install_dir.join("bin");
+        if dir_is_writable(&local_bin) {
+            return Some(local_bin);
+        }
+    }
+    cached_bin_dir(app)
+}
+
+fn preferred_tex_dir(app: Option<&AppHandle>) -> Option<PathBuf> {
+    if let Some(install_dir) = app_install_dir() {
+        let local_tex = install_dir.join("tex");
+        if dir_is_writable(&local_tex) {
+            return Some(local_tex);
+        }
+    }
+    app.and_then(|a| a.path().app_local_data_dir().ok())
+        .map(|d| d.join("tex"))
+}
+
+fn clear_tool_cache() {
+    if let Ok(mut guard) = tool_cache().lock() {
+        guard.clear();
+    }
 }
 
 pub(crate) fn find_executable(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
@@ -138,46 +184,14 @@ pub(crate) fn find_executable(bin: &str, app: Option<&AppHandle>) -> Option<Path
     found
 }
 
-fn find_executable_uncached(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
-    if let Some(bin_dir) = cached_bin_dir(app) {
-        #[cfg(windows)]
-        let cached = bin_dir.join(format!("{bin}.exe"));
-        #[cfg(not(windows))]
-        let cached = bin_dir.join(bin);
-        if cached.is_file() {
-            return Some(cached);
-        }
+fn find_in_dir(dir: &Path, bin: &str) -> Option<PathBuf> {
+    if !dir.is_dir() {
+        return None;
     }
 
-    if let Some(path_var) = std::env::var_os("PATH") {
-        #[cfg(windows)]
-        let extensions: Vec<String> = std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
-            .split(';')
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_lowercase())
-            .collect();
-
-        for dir in std::env::split_paths(&path_var) {
-            if !dir.is_dir() {
-                continue;
-            }
-
-            let direct = dir.join(bin);
-            if direct.is_file() {
-                return Some(direct);
-            }
-
-            #[cfg(windows)]
-            {
-                for ext in &extensions {
-                    let candidate = dir.join(format!("{bin}{ext}"));
-                    if candidate.is_file() {
-                        return Some(candidate);
-                    }
-                }
-            }
-        }
+    let direct = dir.join(bin);
+    if direct.is_file() {
+        return Some(direct);
     }
 
     #[cfg(windows)]
@@ -188,6 +202,61 @@ fn find_executable_uncached(bin: &str, app: Option<&AppHandle>) -> Option<PathBu
             .filter(|s| !s.is_empty())
             .map(|s| s.to_lowercase())
             .collect();
+        for ext in &extensions {
+            let candidate = dir.join(format!("{bin}{ext}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
+}
+
+fn find_executable_uncached(bin: &str, app: Option<&AppHandle>) -> Option<PathBuf> {
+    // 1. Prefer binaries bundled inside DiskLeaf's own install directory (<exe_dir>\bin and <exe_dir>\tex)
+    if let Some(install_dir) = app_install_dir() {
+        if let Some(found) = find_in_dir(&install_dir.join("bin"), bin) {
+            return Some(found);
+        }
+        #[cfg(windows)]
+        {
+            for sub in ["windows", "win32"] {
+                if let Some(found) = find_in_dir(&install_dir.join("tex").join("bin").join(sub), bin)
+                {
+                    return Some(found);
+                }
+            }
+        }
+    }
+
+    // 2. Fallback to app_local_data_dir (used if <exe_dir> was read-only)
+    if let Some(bin_dir) = cached_bin_dir(app) {
+        if let Some(found) = find_in_dir(&bin_dir, bin) {
+            return Some(found);
+        }
+    }
+    if let Some(local_data) = app.and_then(|a| a.path().app_local_data_dir().ok()) {
+        #[cfg(windows)]
+        for sub in ["windows", "win32"] {
+            if let Some(found) = find_in_dir(&local_data.join("tex").join("bin").join(sub), bin) {
+                return Some(found);
+            }
+        }
+    }
+
+    // 3. System PATH
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            if let Some(found) = find_in_dir(&dir, bin) {
+                return Some(found);
+            }
+        }
+    }
+
+    // 4. Windows standard MiKTeX / TeX Live / TinyTeX fallback locations
+    #[cfg(windows)]
+    {
         let mut fallback_dirs: Vec<PathBuf> = Vec::new();
         if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
             fallback_dirs.push(
@@ -199,19 +268,21 @@ fn find_executable_uncached(bin: &str, app: Option<&AppHandle>) -> Option<PathBu
                     .join("x64"),
             );
         }
+        if let Some(app_data) = std::env::var_os("APPDATA") {
+            fallback_dirs.push(
+                PathBuf::from(app_data)
+                    .join("TinyTeX")
+                    .join("bin")
+                    .join("windows"),
+            );
+        }
         fallback_dirs.push(PathBuf::from(r"C:\Program Files\MiKTeX\miktex\bin\x64"));
         for year in ["2026", "2025", "2024", "2023"] {
             fallback_dirs.push(PathBuf::from(format!(r"C:\texlive\{year}\bin\windows")));
         }
         for dir in fallback_dirs {
-            if !dir.is_dir() {
-                continue;
-            }
-            for ext in &extensions {
-                let candidate = dir.join(format!("{bin}{ext}"));
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+            if let Some(found) = find_in_dir(&dir, bin) {
+                return Some(found);
             }
         }
     }
@@ -297,8 +368,8 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
         });
     }
 
-    let bin_dir = cached_bin_dir(Some(&app))
-        .ok_or_else(|| "Unable to resolve local app data directory".to_string())?;
+    let bin_dir = preferred_bin_dir(Some(&app))
+        .ok_or_else(|| "Unable to resolve writable bin directory".to_string())?;
     fs::create_dir_all(&bin_dir)
         .map_err(|e| format!("Failed to create bin directory: {e}"))?;
 
@@ -424,6 +495,7 @@ pub async fn install_tectonic(app: AppHandle) -> Result<EngineInfo, String> {
         }
     }
 
+    clear_tool_cache();
     let installed = find_executable("tectonic", Some(&app))
         .ok_or_else(|| "Tectonic archive extracted but binary was not found".to_string())?;
     let version = read_tool_version(&installed, "--version");
@@ -463,40 +535,45 @@ pub async fn install_latex_libraries(app: AppHandle) -> Result<String, String> {
         tectonic_info.version.unwrap_or_else(|| "installed".to_string())
     ));
 
-    // 2. If MiKTeX is installed, enable on-the-fly auto-install and install Overleaf/Prism core packages.
-    if let Some(initexmf) = find_executable("initexmf", Some(&app)) {
-        let mut cmd = TokioCommand::new(&initexmf);
-        cmd.arg("--set-config-value=[MPM]AutoInstall=1");
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        let _ = cmd.output().await;
-        actions.push("MiKTeX auto-install enabled".to_string());
-    }
-
-    if let Some(mpm) = find_executable("mpm", Some(&app)) {
-        let mut update_cmd = TokioCommand::new(&mpm);
-        update_cmd.arg("--update-db");
-        #[cfg(windows)]
-        update_cmd.creation_flags(CREATE_NO_WINDOW);
-        let _ = update_cmd.output().await;
-
-        let mut installed_count = 0usize;
-        for pkg in OVERLEAF_CORE_PACKAGES {
-            let mut pkg_cmd = TokioCommand::new(&mpm);
-            pkg_cmd.arg(format!("--install={pkg}"));
-            #[cfg(windows)]
-            pkg_cmd.creation_flags(CREATE_NO_WINDOW);
-            if let Ok(out) = pkg_cmd.output().await {
-                if out.status.success() {
-                    installed_count += 1;
+    // 2. On Windows, ensure self-contained TinyTeX (pdflatex, xelatex, lualatex, tlmgr) is installed inside DiskLeaf's directory.
+    #[cfg(target_os = "windows")]
+    if find_executable("pdflatex", Some(&app)).is_none() {
+        if let Some(tex_dir) = preferred_tex_dir(Some(&app)) {
+            let install_dir = tex_dir
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if let Some(script) = app_install_dir()
+                .map(|d| d.join("scripts").join("install-latex-libs.ps1"))
+                .filter(|p| p.is_file())
+            {
+                let out = TokioCommand::new("powershell.exe")
+                    .args([
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-File",
+                        &script.to_string_lossy(),
+                        "-InstallDir",
+                        &install_dir,
+                    ])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+                    .await;
+                if let Ok(o) = out {
+                    if o.status.success() {
+                        clear_tool_cache();
+                        actions.push(format!("Portable TinyTeX ready in {}", tex_dir.display()));
+                    }
                 }
             }
         }
-        actions.push(format!(
-            "MiKTeX synced {installed_count}/{} Overleaf/Prism core packages",
-            OVERLEAF_CORE_PACKAGES.len()
-        ));
-    } else if let Some(tlmgr) = find_executable("tlmgr", Some(&app)) {
+    }
+
+    // 3. Sync Overleaf/Prism core packages via tlmgr (bundled TinyTeX or TeX Live) or MiKTeX mpm.
+    if let Some(tlmgr) = find_executable("tlmgr", Some(&app)) {
         let mut cmd = TokioCommand::new(&tlmgr);
         cmd.arg("install");
         cmd.args(OVERLEAF_CORE_PACKAGES);
@@ -508,14 +585,50 @@ pub async fn install_latex_libraries(app: AppHandle) -> Result<String, String> {
             .map_err(|e| format!("Failed to run tlmgr: {e}"))?;
         if out.status.success() {
             actions.push(format!(
-                "TeX Live installed {} Overleaf/Prism core packages",
+                "TeX Live/TinyTeX installed {} Overleaf/Prism core packages",
                 OVERLEAF_CORE_PACKAGES.len()
             ));
         } else {
             let err = String::from_utf8_lossy(&out.stderr);
-            actions.push(format!("TeX Live tlmgr finished with warnings: {}", err.trim()));
+            actions.push(format!("tlmgr finished with warnings: {}", err.trim()));
+        }
+    } else {
+        if let Some(initexmf) = find_executable("initexmf", Some(&app)) {
+            let mut cmd = TokioCommand::new(&initexmf);
+            cmd.arg("--set-config-value=[MPM]AutoInstall=1");
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let _ = cmd.output().await;
+            actions.push("MiKTeX auto-install enabled".to_string());
+        }
+
+        if let Some(mpm) = find_executable("mpm", Some(&app)) {
+            let mut update_cmd = TokioCommand::new(&mpm);
+            update_cmd.arg("--update-db");
+            #[cfg(windows)]
+            update_cmd.creation_flags(CREATE_NO_WINDOW);
+            let _ = update_cmd.output().await;
+
+            let mut installed_count = 0usize;
+            for pkg in OVERLEAF_CORE_PACKAGES {
+                let mut pkg_cmd = TokioCommand::new(&mpm);
+                pkg_cmd.arg(format!("--install={pkg}"));
+                #[cfg(windows)]
+                pkg_cmd.creation_flags(CREATE_NO_WINDOW);
+                if let Ok(out) = pkg_cmd.output().await {
+                    if out.status.success() {
+                        installed_count += 1;
+                    }
+                }
+            }
+            actions.push(format!(
+                "MiKTeX synced {installed_count}/{} Overleaf/Prism core packages",
+                OVERLEAF_CORE_PACKAGES.len()
+            ));
         }
     }
+
+    clear_tool_cache();
 
     Ok(actions.join(" • "))
 }
@@ -620,6 +733,15 @@ pub async fn compile_project(
 
     let mut cmd = TokioCommand::new(&bin_path);
     cmd.current_dir(work_dir);
+    if let Some(bin_parent) = bin_path.parent() {
+        let mut paths = vec![bin_parent.to_path_buf()];
+        if let Some(existing_path) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&existing_path));
+        }
+        if let Ok(joined) = std::env::join_paths(paths) {
+            cmd.env("PATH", joined);
+        }
+    }
 
     if engine == "tectonic" {
         cmd.args([

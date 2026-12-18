@@ -20,12 +20,13 @@ function App() {
     }
   });
 
-  const { initPlatform, appendStdoutLine, refreshFileTree } =
+  const { initPlatform, scanEngines, appendStdoutLine, refreshFileTree } =
     useWorkspaceStore();
 
   useEffect(() => {
     void initPlatform();
-  }, [initPlatform]);
+    void scanEngines();
+  }, [initPlatform, scanEngines]);
 
   useEffect(() => {
     let unlistenStdout: (() => void) | undefined;
