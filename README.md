@@ -19,6 +19,13 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
 - **STEM Support**: Instant KaTeX + `mhchem` inline math/chemistry preview, STEM equation palette, smart preamble package detector, and starter templates.
 - **Diagnostics, Preflight & Snapshots**: Clickable TeX log errors/warnings, preflight checks for unresolved `\ref`/`\cite` or missing images, and local `.diskleaf/snapshots/` history with diff and restore.
 
+### What's New in v0.1.4
+- **Self-Contained LaTeX Toolchain & Libraries (`$INSTDIR`)**:
+  - The Windows NSIS installer now installs **Tectonic** (`$INSTDIR\bin`) and portable **TinyTeX** (`pdflatex`, `xelatex`, `lualatex`, `tlmgr` in `$INSTDIR\tex`) along with Overleaf/Prism core CTAN packages directly inside DiskLeaf's own install directory, so compiling continues to work even if MiKTeX or system TeX Live is absent or removed.
+- **Compiler Discovery & UI Availability**:
+  - Backend binary lookup (`compiler.rs`) prioritizes DiskLeaf's bundled `bin/` and `tex/` directories before checking `PATH` or external MiKTeX/TeX Live installations, and prepends the active compiler's `bin` folder to `PATH` during builds.
+  - Frontend runs `scanEngines()` on startup and marks any missing compilers as `(not installed)` in the toolbar dropdown.
+
 ### What's New in v0.1.3
 - **Faster PDF Compilation & Non-Blocking I/O**:
   - Pre-compile auto-snapshots now run non-blocking in the background and skip redundant file copies via an FNV-1a `(rel_path, size, mtime)` fingerprint when no tracked sources changed.
@@ -50,7 +57,7 @@ DiskLeaf is a lightweight native desktop LaTeX studio built with **Tauri v2 (Rus
 2. Download the latest Windows installer:
    - `DiskLeaf_<version>_x64-setup.exe` (NSIS Setup Installer)
 3. Run the installer and launch **DiskLeaf**.
-4. **TeX Engine**: DiskLeaf automatically detects **MiKTeX** or **TeX Live** if installed on your system. If you don't have one installed, click **Install Tectonic (Zero-Config)** on the welcome screen.
+4. **TeX Engine**: The installer sets up **Tectonic** and portable **TinyTeX** (`pdflatex`, `xelatex`, `lualatex` + core packages) directly inside DiskLeaf's install directory, and DiskLeaf also detects **MiKTeX** or **TeX Live** if present on your system.
 
 > **Tip for MiKTeX Users:** If your `.tex` files use `\usepackage[T1]{fontenc}`, ensure the `cm-super` package is installed in MiKTeX Console (and run `initexmf --mkmaps`) or add `\usepackage{lmodern}` so PDFs embed scalable Type 1 vector fonts.
 
@@ -144,4 +151,4 @@ npm run tauri build
 
 Production outputs are generated at:
 - `src-tauri/target/release/diskleaf.exe`
-- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.3_x64-setup.exe`
+- `src-tauri/target/release/bundle/nsis/DiskLeaf_0.1.4_x64-setup.exe`
