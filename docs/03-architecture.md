@@ -26,7 +26,7 @@
   - Safe path-scoped read/write/create/rename/delete operations within the opened project root, with lossy UTF-8 fallback and BOM stripping for legacy `.tex` files.
   - `notify` filesystem watcher to reflect external edits (e.g., Git pulls or image drops).
 - **Compiler Runner**:
-  - Auto-discovers `pdflatex`, `xelatex`, `lualatex`, `biber`, `bibtex`, and `tectonic` (including standard Windows MiKTeX/TeX Live paths).
+  - Auto-discovers `pdflatex`, `xelatex`, `lualatex`, `biber`, `synctex`, and `tectonic` — prioritizing DiskLeaf's own install directory (`<exe_dir>\bin` and `<exe_dir>\tex`) before `PATH` and standard MiKTeX/TeX Live/TinyTeX locations.
   - Spawns compiler subprocesses in the entry `.tex` file's directory with output isolated to `.build/`, streams live stdout/stderr events to the UI, and parses `.log` files into structured `{ file, line, severity, message }` diagnostics.
 - **SyncTeX Bridge**:
   - Runs `synctex view` (code -> PDF) and `synctex edit` (PDF -> code) against `.synctex.gz`.
@@ -42,7 +42,7 @@
 1. User presses `Ctrl+S` or clicks **Compile**.
 2. Frontend flushes dirty tabs to disk via `write_file_text` IPC and triggers a non-blocking auto-snapshot in `.diskleaf/snapshots/` (skipped automatically if the FNV-1a `(rel_path, size, mtime)` fingerprint matches the latest snapshot).
 3. Frontend invokes `compile_project({ root, entryFile, engine, buildDir })`.
-4. Rust resolves the cached TeX binary path (`TOOL_PATH_CACHE`), spawns the selected engine with `-no-shell-escape` (for `pdflatex`/`xelatex`/`lualatex`) and a 120s timeout, streams throttled `compile:stdout` events, reads `.log` bounded to 2 MB, and returns `{ success, pdfRelPath, logContent, durationMs }` pointing to `.build/<stem>.pdf`.
+4. Rust resolves the cached TeX binary path (`TOOL_PATH_CACHE`), prepends the resolved compiler's `bin` folder to `PATH`, spawns the selected engine with `-no-shell-escape` (for `pdflatex`/`xelatex`/`lualatex`) and a 120s timeout, streams throttled `compile:stdout` events, reads `.log` bounded to 2 MB, and returns `{ success, pdfRelPath, logContent, durationMs }` pointing to `.build/<stem>.pdf`.
 5. `PdfViewer` loads the updated PDF into a cached `PDFDocumentProxy` (reused across zoom changes) and refreshes SyncTeX coordinates.
 
 ---

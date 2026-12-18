@@ -2,7 +2,7 @@
 
 > **Project**: DiskLeaf (Local-First, Server-Independent LaTeX Writer & Compiler)  
 > **Stack**: Tauri v2 (Rust) + React + TypeScript + Vite + CodeMirror 6 + PDF.js + KaTeX  
-> **Primary Targets**: Windows (MiKTeX / Tectonic), macOS, Linux
+> **Primary Targets**: Windows (Bundled Tectonic & TinyTeX / MiKTeX / TeX Live), macOS, Linux
 
 ---
 
@@ -48,7 +48,7 @@
 ### Phase 4 — Local Snapshots, Preflight & Packaging
 - **Local Snapshot Timeline**: Lightweight automatic snapshots in `.diskleaf/snapshots/` before builds, with diff & restore.
 - **Preflight Check**: Report unresolved `\ref`/`\cite`, missing image paths, and overfull `\hbox` warnings.
-- **Zero-Config Tectonic Support**: Optional one-click Tectonic binary download/cache for users without MiKTeX/TeX Live.
+- **Zero-Config Self-Contained Toolchain**: NSIS installer sets up Tectonic (`$INSTDIR\bin`) and portable TinyTeX (`$INSTDIR\tex`) with Overleaf/Prism core CTAN packages directly inside DiskLeaf's install directory.
 - **Installer Build**: Package Windows `.msi` / `.exe` (and macOS/Linux targets).
 
 ---
@@ -56,6 +56,6 @@
 ## 3. Key Risks & Mitigations
 | Risk | Impact | Mitigation |
 | :--- | :--- | :--- |
-| User has no TeX distribution installed | Cannot compile PDFs | Detect MiKTeX/TeX Live on startup (including standard Windows paths); offer one-click Tectonic download |
+| User has no TeX distribution installed (or deletes MiKTeX) | Cannot compile PDFs | Installer bundles Tectonic + portable TinyTeX inside DiskLeaf's install directory; backend prioritizes bundled binaries and also detects external MiKTeX/TeX Live |
 | Large multi-file PDF builds feel slow | Sluggish UX | Manual/shortcut `Ctrl+S` builds, cancel support, and instant KaTeX preview for equations |
 | Unbounded `.log` / temp files clutter user folder | Messy project directory | Output all build artifacts (`.aux`, `.log`, `.synctex.gz`, `.pdf`) into `.build/` and export PDF only on demand |

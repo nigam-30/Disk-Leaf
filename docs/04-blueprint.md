@@ -14,6 +14,7 @@ Disk_Leaf/
 ├── src/                          # React + TypeScript Frontend
 │   ├── main.tsx
 │   ├── App.tsx
+│   ├── platforms/windows/        # WindowsShell (top bar, split panes, engine selector)
 │   ├── store/                    # Zustand / App State (workspace, tabs, compile, snapshots)
 │   ├── components/
 │   │   ├── Sidebar/              # FileTree, Outline, Templates, Snapshots
@@ -29,6 +30,9 @@ Disk_Leaf/
 ├── src-tauri/                    # Rust Backend (Tauri v2)
 │   ├── Cargo.toml
 │   ├── tauri.conf.json
+│   ├── hooks.nsh                 # NSIS post-install hook passing $INSTDIR
+│   ├── scripts/
+│   │   └── install-latex-libs.ps1 # Installs Tectonic, portable TinyTeX & core CTAN pkgs into $INSTDIR
 │   └── src/
 │       ├── main.rs
 │       ├── lib.rs
@@ -60,8 +64,8 @@ Disk_Leaf/
 - `import_project_zip(zipPath, destDir, stripSingleRoot?: boolean) -> void` *(async `spawn_blocking`, 10k entries / 512 MB cap)*
 
 ### Compiler & Diagnostics
-- `detect_tex_engines() -> EngineInfo[]` *(parallel `JoinSet` probe for `pdflatex`, `xelatex`, `lualatex`, `tectonic`, `biber`, `synctex`)*
-- `install_tectonic() -> EngineInfo` & `install_latex_libraries() -> string`
+- `detect_tex_engines() -> EngineInfo[]` *(startup `scanEngines()` parallel `JoinSet` probe for `pdflatex`, `xelatex`, `lualatex`, `tectonic`, `biber`, `synctex`; prioritizes `<exe_dir>\bin` and `<exe_dir>\tex`)*
+- `install_tectonic() -> EngineInfo` & `install_latex_libraries() -> string` *(installs into `<exe_dir>\bin` and `<exe_dir>\tex` when writable, with `app_local_data_dir` fallback)*
 - `compile_project(root, entryFile, engine, buildDir?) -> CompileResult` *(cached tool paths, `-no-shell-escape`, 120s timeout, bounded 2 MB log)*
 - `stop_compile() -> void`
 - Events: `compile:stdout` *(50 ms throttled)*, `fs:changed`

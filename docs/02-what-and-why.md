@@ -27,7 +27,7 @@ It combines the clean, modern writing experience of cloud LaTeX editors with tot
 | Pain Point | DiskLeaf Solution |
 | :--- | :--- |
 | Server downtime & cloud lock-in | 100% local execution; plain `.tex`/`.bib` files on your chosen disk |
-| Complex TeX setup | Auto-detects MiKTeX/TeX Live + supports zero-config Tectonic |
+| Complex TeX setup | Bundles Tectonic + portable TinyTeX (with core CTAN libraries) inside DiskLeaf's install directory, and also auto-detects MiKTeX/TeX Live |
 | Slow equation feedback | Instant `<10ms` KaTeX + `mhchem` preview alongside crisp high-DPI PDF compilation |
 | Overleaf migration & clutter | One-click **Import ZIP** / **Open .tex**, `.build/` isolation, and on-demand **Export PDF/ZIP** |
 
